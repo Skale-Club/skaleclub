@@ -360,7 +360,10 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
             <div>
               <div className="min-w-0">
                 {overview}
-                <p className={cn('text-4xl font-semibold text-white', reference ? 'mb-5 text-sky-100 lg:text-5xl' : 'mb-8 md:text-5xl lg:mb-10 lg:text-6xl')}>{priceLabel}</p>
+                {/* Explainer and terms slides after the options carry no price headline. */}
+                {serviceLabel !== null && (
+                  <p className={cn('text-4xl font-semibold text-white', reference ? 'mb-5 text-sky-100 lg:text-5xl' : 'mb-8 md:text-5xl lg:mb-10 lg:text-6xl')}>{priceLabel}</p>
+                )}
                 {featuresLabel.length > 0 && (
                   <ul className={cn(reference ? 'space-y-2.5' : 'space-y-3 lg:space-y-4')}>
                     {featuresLabel.map((feature, fi) => (
