@@ -19,6 +19,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Loader2 } from '@/components/ui/loader';
 import { useTranslation } from '@/hooks/useTranslation';
 import { EstimateSortableServiceRow } from './EstimateSortableServiceRow';
+import { emptyEstimateComparison } from './EstimateServiceFields';
+import { estimateServiceItemSchema } from '@shared/schema/estimates';
 import type { CatalogServiceItem, Estimate, EstimateServiceItem, PortfolioService } from '@shared/schema';
 
 export function EstimateDialogForm({
@@ -35,6 +37,7 @@ export function EstimateDialogForm({
   const [contactName, setContactName] = useState(editingEstimate?.contactName ?? '');
   const [note, setNote] = useState(editingEstimate?.note ?? '');
   const [accessCode, setAccessCode] = useState(editingEstimate?.accessCode ?? '');
+  const [serviceError, setServiceError] = useState('');
   const atLeastOne = !!(companyName.trim() || contactName.trim());
   const [services, setServices] = useState<EstimateServiceItem[]>(
     editingEstimate?.services ?? []
@@ -74,7 +77,7 @@ export function EstimateDialogForm({
     }
   };
 
-  const handleAddCustomRow = () => {
+  const handleAddCustomRow = (comparison = false) => {
     setServices((prev) => [
       ...prev,
       {
@@ -84,6 +87,7 @@ export function EstimateDialogForm({
         price: '',
         features: [],
         order: prev.length,
+        ...(comparison ? { comparison: emptyEstimateComparison() } : {}),
       },
     ]);
   };
@@ -111,7 +115,19 @@ export function EstimateDialogForm({
         onSubmit={(e) => {
           e.preventDefault();
           if (!atLeastOne) return;
-          onSave(companyName.trim(), contactName.trim(), note || null, services, accessCode || null);
+          const parsedServices: EstimateServiceItem[] = [];
+          for (const [index, service] of services.entries()) {
+            const parsed = estimateServiceItemSchema.safeParse(service);
+            if (!parsed.success) {
+              const issue = parsed.error.issues[0];
+              const path = issue.path.map(String).join('.');
+              setServiceError(`${t('Service')} ${index + 1}${path ? ` (${path})` : ''}: ${issue.message}`);
+              return;
+            }
+            parsedServices.push(parsed.data);
+          }
+          setServiceError('');
+          onSave(companyName.trim(), contactName.trim(), note || null, parsedServices, accessCode || null);
         }}
         className="flex flex-col gap-5 mt-2"
       >
@@ -167,9 +183,9 @@ export function EstimateDialogForm({
 
         {/* Services section */}
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-bold">{t('Services')}</span>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -182,9 +198,12 @@ export function EstimateDialogForm({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleAddCustomRow}
+                onClick={() => handleAddCustomRow()}
               >
                 {t('Add custom row')}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => handleAddCustomRow(true)}>
+                {t('Add comparison slide')}
               </Button>
             </div>
           </div>
@@ -237,6 +256,7 @@ export function EstimateDialogForm({
           </DndContext>
         </div>
 
+        {serviceError && <p role="alert" className="text-sm text-destructive">{serviceError}</p>}
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="outline">{t('Cancel')}</Button>

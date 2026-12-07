@@ -10,7 +10,7 @@ const manifest = [];
 try {
   if (process.env.ESTIMATE_REVIEW_MODE === 'proposal-review') {
     const url = new URL(process.env.ESTIMATE_REVIEW_URL || '');
-    if (url.protocol !== 'https:' || url.hostname !== 'skale.club' || !url.pathname.startsWith('/e/')) throw new Error('Review requires a public Skale Club estimate URL.');
+    if (url.protocol !== 'https:' || url.hostname !== 'skale.club' || url.username || url.password || !url.pathname.startsWith('/e/')) throw new Error('Review requires a public Skale Club estimate URL.');
     url.searchParams.set('preview', '1');
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
@@ -18,10 +18,41 @@ try {
       await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 20_000 });
       // Review every slide with the viewer's native navigation, including cover/intro.
       for (let index = 0; index < 7; index++) {
-        await page.waitForTimeout(800);
+        await page.waitForFunction(() => {
+          const slide = document.querySelector('[data-testid="estimate-screen-slide"]');
+          if (!slide) return false;
+          const style = getComputedStyle(slide);
+          return Number(style.opacity) >= 0.999 && Math.abs(new DOMMatrixReadOnly(style.transform).m42) < 0.5;
+        }, undefined, { timeout: 10_000 });
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        if (overflow) throw new Error('Proposal has horizontal overflow.');
+        const visibleImage = page.locator('a[data-testid="estimate-reference-card"] img').first();
+        if (await visibleImage.count()) await visibleImage.evaluate(async image => {
+          if (!image.complete) await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
+          if (!image.naturalWidth) throw new Error('Reference thumbnail did not load.');
+        });
         const screenshot = `proposal-${viewport.width}-${index}.png`;
         await page.screenshot({ path: path.join(directory, screenshot) });
-        manifest.push({ viewport, index, screenshot });
+        const links = page.locator('a[data-testid="estimate-reference-card"]');
+        const reference = await links.count() && await links.first().isVisible() ? links.first() : null;
+        if (reference) {
+          if (await reference.getAttribute('target') !== '_blank') throw new Error('Reference must open a separate tab.');
+          const thumbnail = reference.locator('img');
+          if (await thumbnail.count()) await thumbnail.evaluate(async image => {
+            if (!image.complete) await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
+            if (!image.naturalWidth) throw new Error('Reference thumbnail did not load.');
+          });
+          await reference.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(directory, screenshot.replace('.png', '-reference.png')) });
+          const popupPromise = page.context().waitForEvent('page');
+          await reference.click();
+          const popup = await popupPromise;
+          await popup.waitForLoadState('domcontentloaded', { timeout: 30_000 });
+          const destination = popup.url();
+          if (!['fullcolorpropainters.com', 'vitacellmedicalspa.com'].includes(new URL(destination).hostname)) throw new Error('Unexpected reference destination.');
+          await popup.close();
+          manifest.push({ viewport, index, screenshot, destination });
+        } else manifest.push({ viewport, index, screenshot });
         const next = page.getByRole('button', { name: /next|próxim/i }).last();
         if (!(await next.count()) || await next.isDisabled()) break;
         await next.click();
@@ -30,17 +61,27 @@ try {
     }
   } else {
     const references = [
-      { name: 'essential-website', url: 'https://mesa-pilot.skale-microsites-preview.pages.dev/' },
+      { name: 'essential-website', url: 'https://fullcolorpropainters.com/' },
       { name: 'custom-website', url: 'https://vitacellmedicalspa.com/' },
     ];
     for (const reference of references) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 });
       const response = await page.goto(reference.url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
       if (!response?.ok()) throw new Error(`Reference unavailable: ${reference.name}`);
-      await page.waitForFunction(() => (document.body.innerText || '').trim().length > 100, { timeout: 25_000 });
+      await page.waitForFunction(() => (document.body.innerText || '').trim().length > 100, undefined, { timeout: 25_000 });
       await page.evaluate(async () => { await document.fonts.ready; });
       await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
       await page.waitForTimeout(1500);
+      // Close the site's promotion through its own control before capturing the website.
+      if (new URL(reference.url).hostname === 'vitacellmedicalspa.com') {
+        const close = page.getByRole('button', { name: /^(Close|Fechar|Cerrar)$/ }).first();
+        if (await close.isVisible()) {
+          await close.click();
+          await close.waitFor({ state: 'hidden' });
+        }
+        if (await page.getByText('Claim Your 30% Off', { exact: true }).isVisible()) throw new Error('Promotion obscures the reference image.');
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
       const screenshot = await page.screenshot({ path: path.join(directory, reference.name + '.png') });
       const thumbnail = reference.name + '.webp';
       await sharp(screenshot).resize(1200, 800, { fit: 'cover' }).webp({ quality: 86 }).toFile(path.join(directory, thumbnail));

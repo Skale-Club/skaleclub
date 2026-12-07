@@ -13,8 +13,10 @@ import { LazyDottedSurface as DottedSurface } from '@/components/ui/LazyDottedSu
 import { usePageSeo } from '@/hooks/use-seo';
 import { GradientBackground } from '@/components/ui/gradient-background-4';
 import { NotFoundState } from '@/components/NotFoundState';
+import { EstimateComparisonTable, EstimateLinkText, EstimateReferenceCard } from '@/components/estimates/EstimateServiceSlide';
 import type { CompanySettings, EstimateServiceItem } from '@shared/schema';
 import { brandPageTitle } from '@shared/seoTitle';
+import { parseEstimateWebUrl } from '@shared/estimate-web-url';
 
 export interface PublicEstimate {
   id: number;
@@ -195,7 +197,12 @@ const i18n = {
     about: 'About Skale Club',
     tagline: 'We help businesses grow smarter.',
     aboutBody: 'Skale Club is a company that helps businesses automate growth, close more deals, and deliver standout client experiences.',
+    orientation: 'Proposed work',
+    orientationBody: 'Review the scope, price, and website references for the proposed work.',
+    options: 'Project options',
+    optionsBody: (references: boolean) => `Review each option's scope and price${references ? ', along with the website references' : ''}. Choose the approach that fits your project so we can confirm the details before work starts.`,
     serviceOf: (n: number, total: number) => `Service ${n} of ${total}`,
+    comparison: 'Compare options',
     closing: "Let's grow your business.",
     closingBody: 'Ready when you are.',
   },
@@ -204,7 +211,12 @@ const i18n = {
     about: 'Sobre a Skale Club',
     tagline: 'Ajudamos empresas a crescerem de forma mais inteligente.',
     aboutBody: 'A Skale Club é uma agência de marketing digital e vendas que ajuda empresas a automatizar o crescimento, fechar mais negócios e oferecer experiências excepcionais aos clientes.',
+    orientation: 'Trabalho proposto',
+    orientationBody: 'Confira o escopo, os valores e os sites de referência do trabalho proposto.',
+    options: 'Opções para o projeto',
+    optionsBody: (references: boolean) => `Confira o escopo e o valor de cada opção${references ? ', além dos sites de referência' : ''}. Escolha a que melhor atende ao seu projeto para confirmarmos os detalhes antes de começar.`,
     serviceOf: (n: number, total: number) => `Serviço ${n} de ${total}`,
+    comparison: 'Compare as opções',
     closing: 'Vamos fazer seu negócio crescer.',
     closingBody: 'Quando você estiver pronto, nós estamos.',
   },
@@ -262,16 +274,22 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
   }
 
   // Intro
-  if (index === 1) return (
-    <>
-      {gradientOverlay}
-      <div className="px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
-        <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-4 lg:mb-6">{t.about}</p>
-        <h2 className="text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-6 lg:mb-8 leading-tight">{t.tagline}</h2>
-        <p className="text-lg md:text-xl lg:text-2xl text-zinc-400 leading-relaxed">{t.aboutBody}</p>
-      </div>
-    </>
-  );
+  if (index === 1) {
+    const hasComparison = data.services.some((service) => service.type === 'custom' && service.comparison);
+    const hasReference = data.services.some((service) => service.reference && parseEstimateWebUrl(service.reference.url));
+    const title = hasComparison ? t.options : hasReference ? t.orientation : t.tagline;
+    const body = hasComparison ? t.optionsBody(hasReference) : hasReference ? t.orientationBody : t.aboutBody;
+    return (
+      <>
+        {gradientOverlay}
+        <div className="px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
+          {!hasComparison && !hasReference && <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-4 lg:mb-6">{t.about}</p>}
+          <h2 className="text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-6 lg:mb-8 leading-tight">{title}</h2>
+          <p className="text-lg md:text-xl lg:text-2xl text-zinc-400 leading-relaxed">{body}</p>
+        </div>
+      </>
+    );
+  }
 
   // Services
   const serviceIndex = index - 2;
@@ -287,35 +305,60 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
     const descriptionLabel = pick(service.description, service.descriptionPt);
     const priceLabel = pick(service.price, service.pricePt);
     const featuresLabel = pickArr(service.features, service.featuresPt);
+    const comparison = service.type === 'custom' ? service.comparison : undefined;
+    const reference = service.reference && parseEstimateWebUrl(service.reference.url) ? service.reference : undefined;
+    const wide = comparison || reference;
+    const overview = (
+      <>
+        <p className={cn('text-zinc-400 text-sm uppercase tracking-widest mb-4', !wide && 'md:text-base lg:text-lg')}>
+          {comparison ? t.comparison : t.serviceOf(serviceIndex + 1, data.services.length)}
+        </p>
+        {sectionLabel && (
+          <p className="text-primary text-xs md:text-sm uppercase tracking-widest font-semibold mb-3">
+            {sectionLabel}
+          </p>
+        )}
+        <h2 className={cn('text-4xl font-semibold text-white mb-2 leading-tight', wide ? 'lg:text-5xl' : 'md:text-5xl lg:text-6xl')}>{titleLabel}</h2>
+        {subtitleLabel && (
+          <p className={cn('text-zinc-400 text-sm uppercase tracking-widest mb-4', !wide && 'md:text-base lg:text-lg')}>
+            {subtitleLabel}
+          </p>
+        )}
+        <p className={cn('text-zinc-300 leading-relaxed whitespace-pre-line mb-6', wide ? 'text-base md:text-lg' : 'text-lg text-zinc-400 md:text-xl lg:text-2xl lg:mb-8')}>
+          <EstimateLinkText text={descriptionLabel} />
+        </p>
+      </>
+    );
     return (
       <>
         {gradientOverlay}
-        <div className="px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
-          <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-4">
-            {t.serviceOf(serviceIndex + 1, data.services.length)}
-          </p>
-          {sectionLabel && (
-            <p className="text-primary text-xs md:text-sm uppercase tracking-widest font-semibold mb-3">
-              {sectionLabel}
-            </p>
-          )}
-          <h2 className="text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-2 leading-tight">{titleLabel}</h2>
-          {subtitleLabel && (
-            <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-4">
-              {subtitleLabel}
-            </p>
-          )}
-          <p className="text-lg md:text-xl lg:text-2xl text-zinc-400 leading-relaxed mb-6 lg:mb-8">{descriptionLabel}</p>
-          <p className="text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-8 lg:mb-10">{priceLabel}</p>
-          {featuresLabel.length > 0 && (
-            <ul className="space-y-3 lg:space-y-4">
-              {featuresLabel.map((feature, fi) => (
-                <li key={fi} className="flex items-start gap-3 md:gap-4 text-base md:text-lg lg:text-xl text-zinc-300">
-                  <span className="text-zinc-500 shrink-0 mt-1 md:mt-0 lg:mt-0">–</span>
-                  <span>{feature}</span>
-                </li>
-              ))}
-            </ul>
+        <div className={cn('relative mx-auto w-full min-w-0 [overflow-wrap:anywhere]', wide
+          ? 'max-w-7xl pl-5 pr-12 sm:pl-8 sm:pr-14 md:px-24 print:px-0'
+          : 'px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl')}>
+          {comparison ? (
+            <>
+              {overview}
+              <EstimateComparisonTable comparison={comparison} lang={lang} title={titleLabel} />
+              {reference && <div className="mt-6 w-full min-w-0 max-w-sm"><EstimateReferenceCard reference={reference} lang={lang} /></div>}
+            </>
+          ) : (
+            <div className={cn(reference && 'grid items-center gap-7 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)] lg:gap-12 print:grid-cols-2')}>
+              <div className="min-w-0">
+                {overview}
+                <p className={cn('text-4xl font-semibold text-white', reference ? 'mb-5 text-sky-100 lg:text-5xl' : 'mb-8 md:text-5xl lg:mb-10 lg:text-6xl')}>{priceLabel}</p>
+                {featuresLabel.length > 0 && (
+                  <ul className={cn(reference ? 'space-y-2.5' : 'space-y-3 lg:space-y-4')}>
+                    {featuresLabel.map((feature, fi) => (
+                      <li key={fi} className={cn('flex items-start gap-3 text-base text-zinc-300', !reference && 'md:gap-4 md:text-lg lg:text-xl')}>
+                        <span className="text-zinc-500 shrink-0 mt-1 md:mt-0 lg:mt-0" aria-hidden="true">–</span>
+                        <span className="min-w-0"><EstimateLinkText text={feature} /></span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              {reference && <EstimateReferenceCard reference={reference} lang={lang} />}
+            </div>
           )}
         </div>
       </>
@@ -482,6 +525,8 @@ export default function EstimateViewer() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.target instanceof Element && e.target.closest('a[href], input, select, textarea, [contenteditable="true"]')) return;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next();
       if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') prev();
     }
@@ -517,6 +562,7 @@ export default function EstimateViewer() {
   const touchStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
   useEffect(() => {
     function onTouchStart(e: TouchEvent) {
+      if (e.target instanceof Element && e.target.closest('a[href]')) return;
       const t = e.touches[0];
       if (!t) return;
       touchStartRef.current = { x: t.clientX, y: t.clientY, t: Date.now() };
@@ -582,40 +628,32 @@ export default function EstimateViewer() {
 
   return (
     <div className="h-[100dvh] bg-zinc-950 text-white overflow-hidden relative flex items-center justify-center estimate-viewer-root">
-      {/* Print: drop the fixed chrome and let the slide wrapper grow so the
-          proposal prints as a document rather than a single clipped screen. */}
       <style>{`
+        @media screen {
+          .estimate-print-deck { display: none; }
+        }
         @media print {
           .estimate-viewer-root {
             height: auto !important;
             overflow: visible !important;
             display: block !important;
+            background: #09090b;
             /* slides are light-on-dark: keep their colours or the text prints invisible */
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .estimate-viewer-root .fixed { display: none !important; }
-          .estimate-slide-area {
-            position: static !important;
-            height: auto !important;
-            overflow: visible !important;
-            display: block !important;
-          }
-          .estimate-slide {
-            position: static !important;
-            height: auto !important;
-            overflow: visible !important;
+          .estimate-viewer-root .fixed, .estimate-slide-area { display: none !important; }
+          .estimate-print-page { position: relative; padding: 1rem 0; break-before: page; }
+          .estimate-print-page:first-child { break-before: auto; }
+          .estimate-print-page tr, .estimate-print-page a[data-testid="estimate-reference-card"] {
             break-inside: avoid;
-            page-break-inside: avoid;
           }
         }
       `}</style>
       {/* Cover slide: animated dotted surface. Internal slides: subtle indigo gradient. */}
-      {activeIndex === 0 ? (
-        <DottedSurface heightVh={40} />
-      ) : (
-        <GradientBackground />
-      )}
+      <div className="print:hidden">
+        {activeIndex === 0 ? <DottedSurface heightVh={40} /> : <GradientBackground />}
+      </div>
 
       {/* Language switcher */}
       <div className="fixed top-4 right-4 z-50">
@@ -632,6 +670,7 @@ export default function EstimateViewer() {
             key={i}
             onClick={() => goTo(i)}
             aria-label={`Go to section ${i + 1}`}
+            aria-current={activeIndex === i ? 'step' : undefined}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center"
           >
             <span className={cn(
@@ -694,7 +733,7 @@ export default function EstimateViewer() {
 
       {/* Slide area — outer keeps overflow-hidden so motion.div animations stay clipped;
           the inner scroll container handles overflow per slide when content is too tall. */}
-      <div className="absolute inset-0 flex items-center justify-center overflow-hidden estimate-slide-area">
+      <div data-testid="estimate-screen-slide" className="absolute inset-0 flex items-center justify-center overflow-hidden estimate-slide-area">
         <AnimatePresence mode="wait" custom={direction}>
           <motion.div
             key={activeIndex}
@@ -716,6 +755,13 @@ export default function EstimateViewer() {
             </div>
           </motion.div>
         </AnimatePresence>
+      </div>
+      <div className="estimate-print-deck" data-testid="estimate-print-deck">
+        {Array.from({ length: total }, (_, index) => (
+          <section key={index} className="estimate-print-page">
+            <SectionContent index={index} data={content} lang={lang} siteSettings={siteSettings} />
+          </section>
+        ))}
       </div>
     </div>
   );
