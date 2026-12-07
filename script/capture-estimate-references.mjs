@@ -14,10 +14,22 @@ try {
     url.searchParams.set('preview', '1');
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+      const response = await page.request.get(new URL(`/api/estimates/slug/${url.pathname.split('/').pop()}`, url).href);
+      if (!response.ok()) throw new Error('Public proposal could not be read.');
+      const proposal = await response.json();
+      if (!Array.isArray(proposal.services)) throw new Error('Review requires an unlocked public proposal.');
+      const pt = url.searchParams.get('lang') === 'pt-BR';
+      const structured = proposal.services.some(service => service.reference || service.comparison);
+      const titles = [proposal.companyName || proposal.contactName || proposal.clientName,
+        structured ? (pt ? 'Opções para o projeto' : 'Project options') : (pt ? 'Ajudamos empresas a crescerem de forma mais inteligente.' : 'We help businesses grow smarter.'),
+        ...proposal.services.map(service => pt && service.titlePt ? service.titlePt : service.title),
+        pt ? 'Vamos fazer seu negócio crescer.' : "Let's grow your business."];
+      const screen = page.getByTestId('estimate-screen-slide');
       await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 45_000 });
       await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 20_000 });
       // Review every slide with the viewer's native navigation, including cover/intro.
-      for (let index = 0; index < 7; index++) {
+      for (let index = 0; index < titles.length; index++) {
+        await screen.getByRole('heading', { name: titles[index], exact: true }).waitFor();
         await page.waitForFunction(() => {
           const slide = document.querySelector('[data-testid="estimate-screen-slide"] > .estimate-slide');
           if (!slide) return false;
@@ -26,14 +38,14 @@ try {
         }, undefined, { timeout: 10_000 });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
         if (overflow) throw new Error('Proposal has horizontal overflow.');
-        const visibleImage = page.locator('a[data-testid="estimate-reference-card"] img').first();
+        const visibleImage = screen.locator('a[data-testid="estimate-reference-card"] img').first();
         if (await visibleImage.count()) await visibleImage.evaluate(async image => {
           if (!image.complete) await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
           if (!image.naturalWidth) throw new Error('Reference thumbnail did not load.');
         });
         const screenshot = `proposal-${viewport.width}-${index}.png`;
         await page.screenshot({ path: path.join(directory, screenshot) });
-        const links = page.locator('a[data-testid="estimate-reference-card"]');
+        const links = screen.locator('a[data-testid="estimate-reference-card"]');
         const reference = await links.count() && await links.first().isVisible() ? links.first() : null;
         if (reference) {
           if (await reference.getAttribute('target') !== '_blank') throw new Error('Reference must open a separate tab.');
