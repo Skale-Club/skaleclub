@@ -72,4 +72,3 @@ jobs:
 
       - name: Dependency audit (high and above, prod deps only)
         run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
