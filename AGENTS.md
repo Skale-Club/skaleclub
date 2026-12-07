@@ -65,8 +65,11 @@ shared/schema.ts         # Drizzle tables + Zod schemas
   The whiteboard suite runs the real routes against an in-memory table.
 - `npm run test:pg` runs the `*.pg.test.ts` suites against the Postgres in
   `DATABASE_URL`; they drop and recreate their tables, so point it at a disposable
-  database only. `npm test` skips them. CI runs both, plus the e2e suite in
-  Chromium, Firefox and WebKit (`E2E_BROWSERS=chromium,firefox,webkit`).
+  database only. `npm test` skips them. CI (`ci.yml`, the deploy gate) runs
+  both; the e2e suite runs in parallel in `e2e.yml`, in Chromium, Firefox and
+  WebKit (`E2E_BROWSERS=chromium,firefox,webkit`), and does not hold the deploy.
+  A red E2E run on `main` means production may carry the bug: fix forward or
+  `git revert` and push.
 - Use `data-testid` attributes for UI elements that need reliable selectors.
 - Manually verify critical flows (booking, admin CRUD, availability) before PRs.
 
@@ -151,9 +154,11 @@ worth reading before inferring anything from config files in the repo root:
 
 - **Host: Coolify on Hetzner**, as a Docker container built from `Dockerfile`.
   Environment variables live in the Coolify app, split build-time / runtime.
-- `.github/workflows/deploy.yml` runs after the CI workflow succeeds on `main`,
-  pings the Coolify deploy API, waits for the deployment and checks
-  `/api/health` and `/api/version`; Coolify does the build.
+- `.github/workflows/deploy.yml` runs after the CI workflow succeeds on `main`
+  (type check, unit and Postgres tests, build, audit; browser tests run apart
+  in `e2e.yml`), pings the Coolify deploy API, waits for the deployment, checks
+  `/api/health`, smoke-tests the page shell and its main script, and checks
+  `/api/version`; Coolify does the build.
 - `vercel.json`, `api/`, `wrangler.jsonc` and `cloudflare/` were removed after
   the Vercel wind-down; the container is the only deploy target.
 

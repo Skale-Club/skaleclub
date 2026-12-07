@@ -1,0 +1,61 @@
+name: E2E
+
+# Browser tests in Chrome's, Firefox's and Safari's engines (versions pinned by
+# the exact `playwright` devDependency). They run next to CI instead of inside
+# it, so a push to main deploys after the fast gate (type check, unit and
+# Postgres tests, build, audit) without waiting for them. A red E2E run on main
+# means production may carry the bug: fix forward, or roll back with
+#   git revert --no-edit <sha> && git push origin main
+# (the revert goes through the same fast gate and deploys).
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build client
+        run: npx vite build
+
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: End-to-end tests
+        run: npm run test:e2e:run
+        env:
+          E2E_BROWSERS: chromium,firefox,webkit
+
+      - name: Keep estimate interface review images
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: estimate-ui-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/estimate-ui/
+          retention-days: 7
+          if-no-files-found: ignore

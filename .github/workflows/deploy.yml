@@ -1,8 +1,9 @@
 name: Deploy to Coolify
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Deploys only after the CI workflow succeeded on main (type check, tests,
-# build). Coolify still does the actual Docker build + run; this workflow
+# Deploys only after the CI workflow succeeded on main (type check, unit and
+# Postgres tests, build, audit). Browser tests run in parallel in e2e.yml and
+# do not hold the deploy. Coolify still does the actual Docker build + run; this workflow
 # triggers it, waits for the deployment to finish and then probes the public
 # health endpoint, so a failed rollout turns the job red.
 #
@@ -41,6 +42,7 @@ jobs:
     env:
       COOLIFY_BASE: https://coolify.skale.club
       APP_UUID: ybjopew5r0gziq1i9y39tr93
+      SITE_URL: https://skale.club
       HEALTH_URL: https://skale.club/api/health
       VERSION_URL: https://skale.club/api/version
     steps:
@@ -118,6 +120,22 @@ jobs:
           done
           echo "::error::${HEALTH_URL} did not return 200 after deploy"
           exit 1
+
+      - name: Smoke test the public site
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          # Browser tests no longer gate this deploy (they run in e2e.yml), so
+          # check that the SPA shell and its main script are actually served.
+          html=$(curl -sS --fail --retry 3 --retry-all-errors --max-time 15 "${SITE_URL}/")
+          asset=$(printf '%s' "${html}" | grep -oE '/assets/[^"]+\.js' | head -n 1)
+          if [ -z "${asset}" ]; then
+            echo "::error::${SITE_URL}/ did not reference a /assets/*.js bundle"; exit 1
+          fi
+          code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "${SITE_URL}${asset}" || echo 000)
+          echo "${SITE_URL}${asset} -> ${code}"
+          if [ "${code}" != "200" ]; then
+            echo "::error::Main bundle ${asset} returned ${code}"; exit 1
+          fi
 
       - name: Verify the deployed commit
         if: steps.guard.outputs.skip != 'true'

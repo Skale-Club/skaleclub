@@ -53,10 +53,12 @@ jobs:
           name: estimate-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/estimate-ui/
           retention-days: 3
+  # Deploy gate. deploy.yml starts when this workflow succeeds on main, so keep
+  # slow suites (browser tests) out of it.
   check:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     # Disposable database for the *.pg.test.ts suites.
     services:
       postgres:
@@ -98,24 +100,8 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Browser tests against the build above, in Chrome's, Firefox's and
-      # Safari's engines (versions pinned by the exact `playwright` devDependency).
-      - name: Install browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-
-      - name: End-to-end tests
-        run: npm run test:e2e:run
-        env:
-          E2E_BROWSERS: chromium,firefox,webkit
-
-      - name: Keep estimate interface review images
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: estimate-ui-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/estimate-ui/
-          retention-days: 7
-          if-no-files-found: ignore
+      # Browser tests live in e2e.yml and run in parallel: the deploy waits
+      # only for this job (type check, unit, Postgres, build, audit).
 
       # UI dependencies are bundled into production even when listed as devDependencies.
       - name: Dependency audit (high and above, runtime and build dependencies)
