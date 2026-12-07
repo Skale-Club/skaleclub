@@ -28,6 +28,30 @@ permissions:
   contents: read
 
 jobs:
+  estimate-diagnostics:
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'estimate-diagnostics')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vite build --mode e2e
+      - run: npx playwright install --with-deps firefox
+      - run: npx tsx --test e2e/estimates.e2e.ts
+        env:
+          E2E_BROWSERS: firefox
+          DATABASE_URL: postgresql://test:test@127.0.0.1:1/test
+          POSTGRES_URL: postgresql://test:test@127.0.0.1:1/test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: estimate-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/estimate-ui/
+          retention-days: 3
   check:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest

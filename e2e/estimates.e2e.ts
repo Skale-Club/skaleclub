@@ -16,14 +16,18 @@ type PageLog = {
   label: string;
   page: Page;
   pageErrors: string[];
+  consoleErrors: string[];
   requestFailures: { method: string; url: string; error: string | undefined }[];
   estimateResponses: { method: string; url: string; status: number }[];
 };
 
 function watchPage(pages: PageLog[], label: string, page: Page): Page {
-  const log: PageLog = { label, page, pageErrors: [], requestFailures: [], estimateResponses: [] };
+  const log: PageLog = { label, page, pageErrors: [], consoleErrors: [], requestFailures: [], estimateResponses: [] };
   pages.push(log);
   page.on("pageerror", (error) => log.pageErrors.push(error.stack ?? error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") log.consoleErrors.push(message.text());
+  });
   page.on("requestfailed", (request) => log.requestFailures.push({
     method: request.method(), url: request.url().split(/[?#]/, 1)[0], error: request.failure()?.errorText,
   }));
@@ -37,7 +41,7 @@ function watchPage(pages: PageLog[], label: string, page: Page): Page {
 
 async function saveFailure(engine: string, error: unknown, pages: PageLog[]) {
   await mkdir(screenshots, { recursive: true });
-  const states = await Promise.all(pages.map(async ({ label, page, pageErrors, requestFailures, estimateResponses }) => {
+  const states = await Promise.all(pages.map(async ({ label, page, pageErrors, consoleErrors, requestFailures, estimateResponses }) => {
     const screenshotName = `${engine}-failure-${label}.png`;
     const [body, screenshot] = await Promise.allSettled([
       page.locator("body").innerText({ timeout: 3_000 }),
@@ -49,7 +53,7 @@ async function saveFailure(engine: string, error: unknown, pages: PageLog[]) {
       bodyError: body.status === "rejected" ? String(body.reason) : undefined,
       screenshot: screenshot.status === "fulfilled" ? screenshotName : undefined,
       screenshotError: screenshot.status === "rejected" ? String(screenshot.reason) : undefined,
-      pageErrors, requestFailures, estimateResponses,
+      pageErrors, consoleErrors, requestFailures, estimateResponses,
     };
   }));
   await writeFile(path.join(screenshots, `${engine}-failure.json`), JSON.stringify({

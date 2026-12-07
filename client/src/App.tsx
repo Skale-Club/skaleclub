@@ -565,7 +565,8 @@ function App({
               <LanguageProvider initialPageInfo={initialPageInfo}>
                 <SEOProvider>
                   <AnalyticsProvider>
-                    <Sentry.ErrorBoundary fallback={<AppErrorFallback />}>
+                    <Sentry.ErrorBoundary fallback={<AppErrorFallback />}
+                      onError={import.meta.env.MODE === 'e2e' ? (error, componentStack) => console.error('Caught render error', error, componentStack) : undefined}>
                       <ChunkErrorBoundary>
                         <Router />
                       </ChunkErrorBoundary>
