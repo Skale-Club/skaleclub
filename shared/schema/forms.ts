@@ -100,9 +100,13 @@ export const formLeads = pgTable("form_leads", {
   visitorIdIdx: index("form_leads_visitor_id_idx").on(table.visitorId),
 }));
 
+// The browser fallback generates UUID-shaped session IDs with random version and
+// variant bits. Keep accepting those IDs when visitors resume a saved form.
+export const formSessionIdSchema = z.guid();
+
 // Insert schema
 export const insertFormLeadSchema = z.object({
-  sessionId: z.string().uuid(),
+  sessionId: formSessionIdSchema,
   formId: z.number().int().positive().optional(),
   nome: z.string().min(1),
   email: z.string().email().nullable().optional(),
@@ -152,7 +156,7 @@ const leadStatusValues = leadStatusEnum.enumValues as [string, ...string[]];
 
 // Form lead progress schema (manual Zod schema for progressive form submission)
 export const formLeadProgressSchema = z.object({
-  sessionId: z.string().uuid(),
+  sessionId: formSessionIdSchema,
   questionNumber: z.number().int().min(1).max(50),
   nome: z.string().min(3).max(100).optional(),
   email: z.string().max(255).optional().refine(

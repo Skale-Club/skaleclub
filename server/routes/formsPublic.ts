@@ -3,7 +3,7 @@ import type { Express } from "express";
 import { z } from "zod";
 import crypto from "crypto";
 import { storage } from "../storage.js";
-import { formLeadProgressSchema } from "#shared/schema.js";
+import { formLeadProgressSchema, formSessionIdSchema } from "#shared/schema.js";
 import { DEFAULT_FORM_CONFIG } from "#shared/form.js";
 import type { FormConfig } from "#shared/schema.js";
 import { sendError, setPublicCache } from "./_shared.js";
@@ -73,7 +73,7 @@ const bookingQuerySchema = z.object({
 });
 
 const bookingCreateSchema = z.object({
-  sessionId: z.string().uuid(),
+  sessionId: formSessionIdSchema,
   startAt: z.string().datetime({ offset: true }),
   timezone: z.string().trim().min(1).max(100),
 });

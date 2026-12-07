@@ -8,6 +8,7 @@ import OpenAI from "openai";
 import crypto from "crypto";
 import { getActiveAIClient } from "./lib/ai-provider.js";
 import { insertChatSettingsSchema } from "#shared/schema.js";
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { DEFAULT_FORM_CONFIG, getConditionalFields, getSortedQuestions, KNOWN_FIELD_IDS } from "#shared/form.js";
 import type { FormAnswers } from "#shared/form.js";
 import type { FormConfig } from "#shared/schema.js";
@@ -785,8 +786,7 @@ export async function registerRoutes(
 
   app.put('/api/chat/settings', requireAdmin, async (req, res) => {
     try {
-      const payload = insertChatSettingsSchema
-        .partial()
+      const payload = partialUpdateSchema(insertChatSettingsSchema)
         .extend({
           excludedUrlRules: z.array(urlRuleSchema).optional(),
           intakeObjectives: z.array(z.object({
