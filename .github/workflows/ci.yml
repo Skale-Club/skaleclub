@@ -70,5 +70,6 @@ jobs:
         env:
           E2E_BROWSERS: chromium,firefox,webkit
 
+      # UI dependencies are bundled into production even when listed as devDependencies.
       - name: Dependency audit (high and above, runtime and build dependencies)
         run: npm audit --audit-level=high

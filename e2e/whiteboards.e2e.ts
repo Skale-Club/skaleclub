@@ -974,5 +974,48 @@ function whiteboardSuite(browserName: EngineName) {
       const titles = await page.locator('[data-testid^="whiteboard-card-"] p.font-semibold').allTextContents();
       assert.deepEqual(titles.sort(), ["Board 3", "Board 30"]);
     });
+
+    it("imports a Mermaid flowchart and saves its editable elements", async () => {
+      const created = await page.request.post(`${baseUrl}/api/whiteboards`, {
+        data: { title: "Mermaid import" },
+      });
+      assert.equal(created.status(), 201);
+      const { id, version } = (await created.json()) as Whiteboard;
+      const url = `${baseUrl}/api/whiteboards/${id}`;
+      const editor = await context.newPage();
+      try {
+        await editor.goto(`${baseUrl}/admin/whiteboards/${id}`);
+        await waitForSaveStatus("All changes saved", editor);
+        await editor.getByTitle("More tools").click();
+        await editor.getByText("Mermaid to Excalidraw", { exact: true }).click();
+
+        const input = editor.getByPlaceholder(/Write Mermaid diagram/);
+        const dialog = editor.getByRole("dialog").filter({ has: input });
+        const preview = dialog.locator(".ttd-dialog-output-canvas-container canvas");
+        await preview.waitFor({ timeout: 30_000 });
+        const examplePreview = await preview.elementHandle();
+        await input.fill("flowchart LR\n  A[Start] --> B[Finish]");
+        await editor.waitForFunction((canvas) => !canvas.isConnected, examplePreview);
+        await preview.waitFor();
+        await dialog.getByRole("button", { name: "Insert", exact: true }).click();
+        await dialog.waitFor({ state: "hidden" });
+
+        await waitForSaveStatus("Unsaved changes", editor);
+        await editor.getByTestId("whiteboard-save").click();
+        await waitForSaveStatus("All changes saved", editor);
+
+        const response = await editor.request.get(url);
+        assert.equal(response.status(), 200);
+        const saved = (await response.json()) as Whiteboard;
+        assert.equal(saved.version, version + 1);
+        const text = saved.scene.elements.filter((element) => element.type === "text").map((element) => element.text);
+        assert.deepEqual(text.sort(), ["Finish", "Start"]);
+        assert.equal(saved.scene.elements.filter((element) => element.type === "arrow").length, 1);
+        assert.equal(saved.scene.elements.some((element) => element.type === "image"), false);
+      } finally {
+        await editor.close();
+        await page.request.delete(url);
+      }
+    });
   });
 }
