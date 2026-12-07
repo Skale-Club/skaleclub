@@ -73,3 +73,30 @@ jobs:
       # UI dependencies are bundled into production even when listed as devDependencies.
       - name: Dependency audit (high and above, runtime and build dependencies)
         run: npm audit --audit-level=high
+
+  estimate-visual-review:
+    name: Capture estimate references and visual review
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Capture public pages without production credentials
+        env:
+          ESTIMATE_REVIEW_MODE: ${{ inputs.review_mode }}
+          ESTIMATE_REVIEW_URL: ${{ inputs.proposal_url }}
+        run: node script/capture-estimate-references.mjs
+      - name: Keep visual evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: estimate-visual-review-${{ github.run_id }}
+          path: artifacts/estimate-review/
+          retention-days: 7
+          if-no-files-found: error
