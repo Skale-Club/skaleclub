@@ -183,7 +183,8 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         assert.equal(await desktop.getByTestId("estimate-reference-card").count(), 0);
         await desktop.getByRole("textbox", { name: "Enter access code" }).fill("demo-code");
         await desktop.getByRole("button", { name: "Unlock Proposal" }).click();
-        await desktop.getByRole("heading", { name: "Project options" }).waitFor();
+        await desktop.getByRole("heading", { name: "We help businesses grow smarter." }).waitFor();
+        assert.equal(await desktop.getByTestId("estimate-screen-slide").getByText("About Skale Club", { exact: true }).isVisible(), true);
 
         const screen = desktop.getByTestId("estimate-screen-slide");
         await desktop.keyboard.press("ArrowRight");

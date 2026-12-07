@@ -277,17 +277,13 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
 
   // Intro
   if (index === 1) {
-    const hasComparison = data.services.some((service) => service.type === 'custom' && service.comparison);
-    const hasReference = data.services.some((service) => service.reference && parseEstimateWebUrl(service.reference.url));
-    const title = hasComparison ? t.options : hasReference ? t.orientation : t.tagline;
-    const body = hasComparison ? t.optionsBody(hasReference) : hasReference ? t.orientationBody : t.aboutBody;
     return (
       <>
         {gradientOverlay}
         <div className="px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
-          {!hasComparison && !hasReference && <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-4 lg:mb-6">{t.about}</p>}
-          <h2 className="text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-6 lg:mb-8 leading-tight">{title}</h2>
-          <p className="text-lg md:text-xl lg:text-2xl text-zinc-400 leading-relaxed">{body}</p>
+          <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-4 lg:mb-6">{t.about}</p>
+          <h2 className="text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-6 lg:mb-8 leading-tight">{t.tagline}</h2>
+          <p className="text-lg md:text-xl lg:text-2xl text-zinc-400 leading-relaxed">{t.aboutBody}</p>
         </div>
       </>
     );

@@ -19,9 +19,8 @@ try {
       const proposal = await response.json();
       if (!Array.isArray(proposal.services)) throw new Error('Review requires an unlocked public proposal.');
       const pt = url.searchParams.get('lang') === 'pt-BR';
-      const structured = proposal.services.some(service => service.reference || service.comparison);
       const titles = [proposal.companyName || proposal.contactName || proposal.clientName,
-        structured ? (pt ? 'Opções para o projeto' : 'Project options') : (pt ? 'Ajudamos empresas a crescerem de forma mais inteligente.' : 'We help businesses grow smarter.'),
+        pt ? 'Ajudamos empresas a crescerem de forma mais inteligente.' : 'We help businesses grow smarter.',
         ...proposal.services.map(service => pt && service.titlePt ? service.titlePt : service.title),
         pt ? 'Vamos fazer seu negócio crescer.' : "Let's grow your business."];
       const screen = page.getByTestId('estimate-screen-slide');
