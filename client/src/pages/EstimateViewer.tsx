@@ -240,7 +240,7 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
     return (
       <>
         {gradientOverlay}
-        <div className="text-center px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
+        <div className="text-center max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
           <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-6 lg:mb-8">{t.proposalFor}</p>
           <h1 className="font-display text-5xl md:text-6xl lg:text-7xl font-semibold text-white leading-tight">
             {headline}
@@ -280,7 +280,7 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
     return (
       <>
         {gradientOverlay}
-        <div className="px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
+        <div className="max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
           <p className="text-zinc-400 text-sm md:text-base lg:text-lg uppercase tracking-widest mb-4 lg:mb-6">{t.about}</p>
           <h2 className="text-4xl md:text-5xl lg:text-6xl font-semibold text-white mb-6 lg:mb-8 leading-tight">{t.tagline}</h2>
           <p className="text-lg md:text-xl lg:text-2xl text-zinc-400 leading-relaxed">{t.aboutBody}</p>
@@ -346,10 +346,10 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
       <>
         {gradientOverlay}
         <div className={cn('relative mx-auto w-full min-w-0 [overflow-wrap:anywhere]', comparison
-          ? 'max-w-7xl pl-5 pr-12 sm:pl-8 sm:pr-14 md:px-24 print:px-0'
+          ? 'max-w-7xl'
           : reference
-            ? 'max-w-4xl pl-5 pr-12 sm:pl-8 sm:pr-14 md:px-16 print:px-0'
-            : 'px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl')}>
+            ? 'max-w-4xl'
+            : 'max-w-2xl md:max-w-3xl lg:max-w-4xl')}>
           {comparison ? (
             <>
               {overview}
@@ -384,7 +384,7 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
   return (
     <>
       {gradientOverlay}
-      <div className="text-center px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
+      <div className="text-center max-w-2xl md:max-w-3xl lg:max-w-4xl mx-auto w-full">
         {(() => {
           const closingLogo = siteSettings?.logoAvatarMark || siteSettings?.logoIcon;
           return closingLogo ? (
@@ -658,7 +658,7 @@ export default function EstimateViewer() {
             print-color-adjust: exact;
           }
           .estimate-viewer-root .fixed, .estimate-slide-area { display: none !important; }
-          .estimate-print-page { position: relative; padding: 1rem 0; break-before: page; }
+          .estimate-print-page { position: relative; padding: 1rem 3rem; break-before: page; }
           .estimate-print-page:first-child { break-before: auto; }
           .estimate-print-page tr, .estimate-print-page a[data-testid="estimate-reference-card"] {
             break-inside: avoid;
@@ -764,7 +764,7 @@ export default function EstimateViewer() {
               ref={scrollContainerRef}
               className="h-full w-full overflow-y-auto overscroll-contain estimate-slide"
             >
-              <div className="min-h-full flex items-center justify-center py-12 md:py-16 pb-24 md:pb-16">
+              <div className="min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-24 md:pb-20">
                 <SectionContent index={activeIndex} data={content} lang={lang} siteSettings={siteSettings} />
               </div>
             </div>
