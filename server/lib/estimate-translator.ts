@@ -6,8 +6,7 @@
  * Idempotent: services where all PT fields are already populated are skipped.
  */
 
-import { getActiveAIClient } from "./ai-provider.js";
-import type { EstimateServiceItem } from "#shared/schema.js";
+import { estimateComparisonSchema, estimateReferenceSchema, type EstimateServiceItem } from "../../shared/schema/estimates.js";
 
 // Fields on a service item that have an EN → PT pair.
 const FIELD_PAIRS = [
@@ -18,19 +17,80 @@ const FIELD_PAIRS = [
   ["section", "sectionPt"],
 ] as const;
 
-function isFullyTranslated(svc: EstimateServiceItem): boolean {
-  const anyMissingScalar = FIELD_PAIRS.some(([en, pt]) => {
-    const enVal = (svc as Record<string, unknown>)[en];
-    const ptVal = (svc as Record<string, unknown>)[pt];
-    return typeof enVal === "string" && enVal.length > 0 && (typeof ptVal !== "string" || ptVal.length === 0);
-  });
-  if (anyMissingScalar) return false;
+type TranslateEstimateFields = (prompt: string) => Promise<string>;
 
-  const features = svc.features ?? [];
-  const featuresPt = (svc as { featuresPt?: string[] }).featuresPt ?? [];
-  if (features.length > 0 && featuresPt.length !== features.length) return false;
+async function createEstimateTranslator(): Promise<TranslateEstimateFields> {
+  const { getActiveAIClient } = await import("./ai-provider.js");
+  const provider = await getActiveAIClient();
+  if (!provider || !provider.client) throw new Error("No active AI provider configured. Set up Gemini/OpenAI in Admin → Integrations.");
+  const { client, model } = provider;
+  return async (prompt) => {
+    const completion = await client.chat.completions.create({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.3,
+    });
+    return completion.choices[0]?.message?.content?.trim() ?? "{}";
+  };
+}
 
-  return true;
+function hasText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function slideTranslationPayload(service: EstimateServiceItem): Record<string, string> {
+  const payload: Record<string, string> = {};
+  const add = (key: string, en: string | undefined, pt: string | undefined) => {
+    if (hasText(en) && !hasText(pt)) payload[key] = en;
+  };
+  if (service.reference) {
+    add("referenceTitle", service.reference.title, service.reference.titlePt);
+    add("referenceCaption", service.reference.caption, service.reference.captionPt);
+  }
+  if (service.type === "custom" && service.comparison) {
+    service.comparison.columns.forEach((column, index) => {
+      add(`option${index}Label`, column.label, column.labelPt);
+      add(`option${index}Price`, column.price, column.pricePt);
+    });
+    service.comparison.rows.forEach((row, index) => {
+      add(`row${index}Label`, row.label, row.labelPt);
+      add(`row${index}Left`, row.values[0], row.valuesPt?.[0]);
+      add(`row${index}Right`, row.values[1], row.valuesPt?.[1]);
+    });
+  }
+  return payload;
+}
+
+function applySlideTranslations(service: EstimateServiceItem, translations: Record<string, unknown>): EstimateServiceItem {
+  const text = (key: string, existing?: string) => {
+    const value = translations[key];
+    return hasText(existing) ? existing : hasText(value) ? value.trim() : undefined;
+  };
+  let next = service;
+  if (service.reference) {
+    const reference = estimateReferenceSchema.safeParse({
+      ...service.reference,
+      titlePt: text("referenceTitle", service.reference.titlePt),
+      captionPt: text("referenceCaption", service.reference.captionPt),
+    });
+    if (reference.success) next = { ...service, reference: reference.data };
+  }
+  if (next.type === "custom" && next.comparison) {
+    const comparison = estimateComparisonSchema.safeParse({
+      columns: next.comparison.columns.map((column, index) => ({
+        ...column,
+        labelPt: text(`option${index}Label`, column.labelPt),
+        pricePt: text(`option${index}Price`, column.pricePt),
+      })),
+      rows: next.comparison.rows.map((row, index) => {
+        const left = text(`row${index}Left`, row.valuesPt?.[0]);
+        const right = text(`row${index}Right`, row.valuesPt?.[1]);
+        return { ...row, labelPt: text(`row${index}Label`, row.labelPt), valuesPt: left && right ? [left, right] : row.valuesPt };
+      }),
+    });
+    if (comparison.success) next = { ...next, comparison: comparison.data };
+  }
+  return next;
 }
 
 /**
@@ -42,12 +102,9 @@ function isFullyTranslated(svc: EstimateServiceItem): boolean {
 export async function translateServicesToPt(
   services: EstimateServiceItem[],
   onlyIndexes?: number[],
+  requestTranslation?: TranslateEstimateFields,
 ): Promise<{ services: EstimateServiceItem[]; translatedCount: number; skippedCount: number }> {
-  const aiClient = await getActiveAIClient();
-  if (!aiClient || !aiClient.client) {
-    throw new Error("No active AI provider configured. Set up Gemini/OpenAI in Admin → Integrations.");
-  }
-
+  let translate = requestTranslation;
   const out = [...services];
   let translatedCount = 0;
   let skippedCount = 0;
@@ -58,18 +115,15 @@ export async function translateServicesToPt(
 
   for (const idx of targets) {
     const svc = out[idx];
-    if (isFullyTranslated(svc)) {
-      skippedCount++;
-      continue;
+    const extraPayload = slideTranslationPayload(svc);
+    const payload: Record<string, string | string[]> = { ...extraPayload };
+    for (const [enField, ptField] of FIELD_PAIRS) {
+      const v = svc[enField];
+      if (hasText(v) && !hasText(svc[ptField])) payload[enField] = v;
     }
-
-    // Build a single payload for this service: { en_title, en_subtitle, ... en_features: [...] }
-    const payload: Record<string, string | string[]> = {};
-    for (const [enField] of FIELD_PAIRS) {
-      const v = (svc as Record<string, unknown>)[enField];
-      if (typeof v === "string" && v.length > 0) payload[enField] = v;
-    }
-    if (svc.features && svc.features.length > 0) payload.features = svc.features;
+    const featureIndexes = svc.features.flatMap((feature, index) =>
+      hasText(feature) && !hasText(svc.featuresPt?.[index]) ? [index] : []);
+    if (featureIndexes.length) payload.features = featureIndexes.map((index) => svc.features[index]);
 
     if (Object.keys(payload).length === 0) {
       skippedCount++;
@@ -81,6 +135,7 @@ export async function translateServicesToPt(
       "",
       "STRICT RULES:",
       '- Preserve pipes (|) exactly. Never replace them with em-dashes (—) or hyphens (-).',
+      "- Preserve every URL exactly, including its protocol, path, query parameters and fragment.",
       "- Preserve all dollar amounts, percentages, and numeric values as-is (e.g. $600/month becomes $600/mês).",
       '- Preserve brand names exactly: Vita Cell, Skale Club, Xphere, Xkedule, ManyChat, Twilio, Google, Meta, Instagram, Facebook, WhatsApp, SMS, ChatGPT, Perplexity, MedSpa.',
       "- Translate 'month' to 'mês', 'one-time' to 'pagamento único', 'setup' stays 'setup', 'hosting' to 'hospedagem'.",
@@ -94,14 +149,9 @@ export async function translateServicesToPt(
       JSON.stringify(payload, null, 2),
     ].join("\n");
 
-    const completion = await aiClient.client.chat.completions.create({
-      model: aiClient.model,
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-    });
-
-    const responseText = completion.choices[0]?.message?.content?.trim() ?? "{}";
-    let translated: Record<string, string | string[]> = {};
+    translate ??= await createEstimateTranslator();
+    const responseText = await translate(prompt);
+    let translated: Record<string, unknown> = {};
     try {
       const jsonMatch = responseText.match(/\{[\s\S]*\}/);
       if (jsonMatch) translated = JSON.parse(jsonMatch[0]);
@@ -112,19 +162,22 @@ export async function translateServicesToPt(
     }
 
     // Merge translated PT fields onto the service item
-    const merged = { ...svc } as Record<string, unknown>;
+    const merged: EstimateServiceItem = { ...svc };
     for (const [enField, ptField] of FIELD_PAIRS) {
       const v = translated[enField];
-      if (typeof v === "string" && v.length > 0) merged[ptField] = v;
+      if (Object.hasOwn(payload, enField) && hasText(v)) merged[ptField] = v;
     }
+    const features = translated.features;
     if (
-      Array.isArray(translated.features) &&
-      svc.features &&
-      translated.features.length === svc.features.length
+      featureIndexes.length > 0 && Array.isArray(features) &&
+      features.length === featureIndexes.length && features.every(hasText)
     ) {
-      merged.featuresPt = translated.features;
+      const featuresPt = svc.features.map((_, index) => svc.featuresPt?.[index] ?? "");
+      featureIndexes.forEach((index, translationIndex) => { featuresPt[index] = features[translationIndex]; });
+      merged.featuresPt = featuresPt;
     }
-    out[idx] = merged as EstimateServiceItem;
+    const slideTranslations = Object.fromEntries(Object.keys(extraPayload).map((key) => [key, translated[key]]));
+    out[idx] = applySlideTranslations(merged, slideTranslations);
     translatedCount++;
   }
 

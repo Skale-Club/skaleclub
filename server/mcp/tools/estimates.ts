@@ -3,7 +3,7 @@ import { z } from "zod";
 import { storage } from "../../storage.js";
 import { randomSlugSuffix } from "../../lib/slug.js";
 import type { createAuditLog } from "../../lib/mcp-storage.js";
-import { estimateServiceItemSchema } from "#shared/schema.js";
+import { estimateComparisonSchema, estimateReferenceSchema, estimateServiceItemSchema } from "#shared/schema.js";
 import type { EstimateServiceItem } from "#shared/schema.js";
 import { translateServicesToPt } from "../../lib/estimate-translator.js";
 
@@ -38,13 +38,15 @@ const servicePatchShape = z.object({
   subtitlePt:     z.string().max(100).optional(),
   description:    z.string().min(1).optional(),
   descriptionPt:  z.string().optional(),
-  price:          z.string().min(1).optional(),
+  price:          z.string().optional(),
   pricePt:        z.string().optional(),
   features:       z.array(z.string()).optional(),
   featuresPt:     z.array(z.string()).optional(),
   order:          z.number().int().min(0).optional(),
   section:        z.string().max(50).optional(),
   sectionPt:      z.string().max(50).optional(),
+  reference:      estimateReferenceSchema.nullable().optional(),
+  comparison:     estimateComparisonSchema.nullable().optional(),
 });
 const servicePatchParam = jsonStringOrValue(servicePatchShape);
 
@@ -213,7 +215,7 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
   server.tool(
     "estimates_add_service",
     withRules(
-      "Append a single service to an estimate, OR insert at a specific index. Recalculates `order` on all services. Service shape matches the estimateServiceItemSchema (type, title, description, price, features[], order; optional subtitle, section, sourceId for catalog).",
+      "Append a service, optionally at a specific index, and recalculate order. Optional reference accepts a website URL, title, thumbnailUrl and caption. Custom services can include comparison with exactly two labeled, priced columns and rows containing one value per column.",
     ),
     {
       id:       z.number().int(),
@@ -263,7 +265,17 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: `Index ${index} out of range (${current.length} services)` }) }] };
       }
       try {
-        const merged = { ...current[index], ...patch } as EstimateServiceItem;
+        const candidate = { ...current[index], ...patch };
+        if (candidate.reference === null) delete candidate.reference;
+        if ("comparison" in candidate && candidate.comparison === null) delete candidate.comparison;
+        if (candidate.type !== "custom" && "comparison" in candidate && candidate.comparison !== undefined) {
+          return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Only custom services can have comparisons" }) }] };
+        }
+        const parsed = estimateServiceItemSchema.safeParse(candidate);
+        if (!parsed.success) {
+          return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Invalid service", issues: parsed.error.issues }) }] };
+        }
+        const merged = parsed.data;
         const newServices = current.map((s, i) => (i === index ? merged : s));
         const updated = await storage.updateEstimate(id, { services: newServices });
         await audit({ tokenId, tokenPrefix, toolName: "estimates_update_service", targetType: "estimate", targetId: String(id), action: "update", result: "success", ipAddress: ip });
@@ -346,7 +358,7 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
   server.tool(
     "estimates_translate_to_pt",
     withRules(
-      "Populate Brazilian Portuguese fields (titlePt, subtitlePt, descriptionPt, pricePt, featuresPt, sectionPt) on services using Gemini. Idempotent — services already fully translated are skipped. Pass `indexes` to translate only specific services; omit to process all.",
+      "Populate Brazilian Portuguese service fields, website reference copy and comparison copy. Existing reference and comparison translations are preserved. Pass `indexes` to translate only specific services; omit to process all.",
     ),
     {
       id:      z.number().int(),

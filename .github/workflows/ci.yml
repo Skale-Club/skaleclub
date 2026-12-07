@@ -1,6 +1,18 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      review_mode:
+        description: Capture website references or review a public proposal
+        type: choice
+        default: reference-capture
+        options:
+          - reference-capture
+          - proposal-review
+      proposal_url:
+        description: Public proposal URL for proposal review mode
+        type: string
   pull_request:
     branches:
       - main
@@ -9,15 +21,41 @@ on:
       - main
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'visual-review' || 'check' }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # Pin the supported browser-test image; ubuntu-latest now pulls slow Resolute upgrades.
+  estimate-diagnostics:
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'estimate-diagnostics')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vite build
+      - run: npx playwright install --with-deps firefox
+      - run: npx tsx --test e2e/estimates.e2e.ts
+        env:
+          E2E_BROWSERS: firefox
+          DATABASE_URL: postgresql://test:test@127.0.0.1:1/test
+          POSTGRES_URL: postgresql://test:test@127.0.0.1:1/test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: estimate-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/estimate-ui/
+          retention-days: 3
   check:
-    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Disposable database for the *.pg.test.ts suites.
     services:
@@ -70,6 +108,42 @@ jobs:
         env:
           E2E_BROWSERS: chromium,firefox,webkit
 
+      - name: Keep estimate interface review images
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: estimate-ui-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/estimate-ui/
+          retention-days: 7
+          if-no-files-found: ignore
+
       # UI dependencies are bundled into production even when listed as devDependencies.
       - name: Dependency audit (high and above, runtime and build dependencies)
         run: npm audit --audit-level=high
+
+  estimate-visual-review:
+    name: Capture estimate references and visual review
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-evidence'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Capture public pages without production credentials
+        env:
+          ESTIMATE_REVIEW_MODE: ${{ inputs.review_mode }}
+          ESTIMATE_REVIEW_URL: ${{ inputs.proposal_url }}
+        run: node script/capture-estimate-references.mjs
+      - name: Keep visual evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: estimate-visual-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/estimate-review/
+          retention-days: 7
+          if-no-files-found: error

@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { EstimateComparisonFields, EstimateReferenceFields } from './EstimateServiceFields';
 import type { EstimateServiceItem } from '@shared/schema';
 
 export function EstimateSortableServiceRow({
@@ -31,8 +32,9 @@ export function EstimateSortableServiceRow({
     opacity: isDragging ? 0.4 : 1,
     zIndex: isDragging ? 50 : undefined,
   };
+  const comparison = item.type === 'custom' ? item.comparison : undefined;
   return (
-    <div ref={setNodeRef} style={style} className="flex items-start gap-2 p-3 border rounded-lg bg-card">
+    <div ref={setNodeRef} style={style} data-testid={`estimate-service-row-${id}`} className="flex items-start gap-2 p-3 border rounded-lg bg-card">
       <button
         {...attributes}
         {...listeners}
@@ -48,7 +50,7 @@ export function EstimateSortableServiceRow({
       >
         {item.type}
       </Badge>
-      <div className="flex-1 flex flex-col gap-2">
+      <div className="min-w-0 flex-1 flex flex-col gap-2">
         <Input
           placeholder="Section (optional — e.g. Must Have)"
           value={item.section ?? ''}
@@ -66,21 +68,28 @@ export function EstimateSortableServiceRow({
         )}
         <Input
           placeholder="Service title"
+          aria-label="Service title"
           value={item.title}
           onChange={(e) => onChange({ ...item, title: e.target.value })}
         />
         <Textarea
           placeholder="Brief description"
+          aria-label="Brief description"
           rows={2}
           value={item.description}
           onChange={(e) => onChange({ ...item, description: e.target.value })}
         />
-        <Input
-          placeholder="0.00"
-          value={item.price}
-          onChange={(e) => onChange({ ...item, price: e.target.value })}
-          className="text-right"
-        />
+        {!comparison && (
+          <Input
+            placeholder="0.00"
+            aria-label="Service price"
+            value={item.price}
+            onChange={(e) => onChange({ ...item, price: e.target.value })}
+            className="text-right"
+          />
+        )}
+        {item.type === 'custom' && <EstimateComparisonFields value={item.comparison} onChange={(comparison) => onChange({ ...item, comparison })} />}
+        <EstimateReferenceFields value={item.reference} onChange={(reference) => onChange({ ...item, reference })} />
       </div>
       <Button
         variant="ghost"

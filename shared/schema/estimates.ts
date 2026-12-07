@@ -1,5 +1,45 @@
 import { pgTable, text, serial, timestamp, jsonb, integer, index } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { parseEstimateWebUrl } from "../estimate-web-url.js";
+
+const webUrl = z.string().trim().max(2048).refine((value) => parseEstimateWebUrl(value) !== null, {
+  message: "Enter an absolute HTTP or HTTPS URL",
+});
+const referenceTitle = z.string().trim().min(1).max(140);
+const referenceCaption = z.string().trim().min(1).max(320);
+
+export const estimateReferenceSchema = z.object({
+  url: webUrl,
+  title: referenceTitle,
+  thumbnailUrl: webUrl.optional(),
+  caption: referenceCaption.optional(),
+  titlePt: referenceTitle.optional(),
+  captionPt: referenceCaption.optional(),
+});
+
+const comparisonLabel = z.string().trim().min(1).max(100);
+const comparisonPrice = z.string().trim().min(1).max(100);
+const comparisonCell = z.string().trim().min(1).max(220);
+const comparisonColumn = z.object({
+  label: comparisonLabel,
+  price: comparisonPrice,
+  labelPt: comparisonLabel.optional(),
+  pricePt: comparisonPrice.optional(),
+});
+export const ESTIMATE_COMPARISON_MAX_ROWS = 12;
+
+export const estimateComparisonSchema = z.object({
+  columns: z.tuple([comparisonColumn, comparisonColumn]),
+  rows: z.array(z.object({
+    label: comparisonLabel,
+    values: z.tuple([comparisonCell, comparisonCell]),
+    labelPt: comparisonLabel.optional(),
+    valuesPt: z.tuple([comparisonCell, comparisonCell]).optional(),
+  })).min(1).max(ESTIMATE_COMPARISON_MAX_ROWS),
+});
+
+export type EstimateReference = z.infer<typeof estimateReferenceSchema>;
+export type EstimateComparison = z.infer<typeof estimateComparisonSchema>;
 
 // Service item Zod schemas (defined before the table for reference)
 
@@ -19,6 +59,8 @@ export const catalogServiceItemSchema = z.object({
   order: z.number().int().min(0),
   section: z.string().max(50).optional(),
   sectionPt: z.string().max(50).optional(),
+  reference: estimateReferenceSchema.optional(),
+  comparison: z.never().optional(),
 });
 
 export const customServiceItemSchema = z.object({
@@ -29,13 +71,18 @@ export const customServiceItemSchema = z.object({
   subtitlePt: z.string().max(100).optional(),
   description: z.string().min(1),
   descriptionPt: z.string().optional(),
-  price: z.string().min(1),
+  price: z.string(),
   pricePt: z.string().optional(),
   features: z.array(z.string()).default([]),
   featuresPt: z.array(z.string()).optional(),
   order: z.number().int().min(0),
   section: z.string().max(50).optional(),
   sectionPt: z.string().max(50).optional(),
+  reference: estimateReferenceSchema.optional(),
+  comparison: estimateComparisonSchema.optional(),
+}).refine((item) => item.comparison !== undefined || item.price.length > 0, {
+  path: ["price"],
+  message: "Enter a service price or add a comparison",
 });
 
 export const estimateServiceItemSchema = z.discriminatedUnion("type", [
