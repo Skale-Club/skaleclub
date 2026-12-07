@@ -70,13 +70,22 @@ jobs:
         env:
           E2E_BROWSERS: chromium,firefox,webkit
 
+      - name: Keep estimate interface review images
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: estimate-ui-${{ github.run_id }}
+          path: artifacts/estimate-ui/
+          retention-days: 7
+          if-no-files-found: ignore
+
       # UI dependencies are bundled into production even when listed as devDependencies.
       - name: Dependency audit (high and above, runtime and build dependencies)
         run: npm audit --audit-level=high
 
   estimate-visual-review:
     name: Capture estimate references and visual review
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-evidence'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
