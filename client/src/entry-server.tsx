@@ -195,6 +195,7 @@ async function prefetchOne(queryClient: QueryClient, spec: PrefetchSpec, origin:
       queryKey: spec.queryKey,
       queryFn,
       initialPageParam: spec.infinite.initialPageParam,
+      getNextPageParam: () => undefined,
     });
   } else {
     await queryClient.prefetchQuery({ queryKey: spec.queryKey, queryFn });
