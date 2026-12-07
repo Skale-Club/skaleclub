@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import express from "express";
 import { chromium, firefox, webkit, type BrowserType, type Page } from "playwright";
 import type { Estimate, EstimateServiceItem } from "#shared/schema.js";
@@ -11,6 +11,64 @@ import { listen } from "../server/routes/__tests__/helpers/whiteboardsHarness.js
 const engines: Record<string, BrowserType> = { chromium, firefox, webkit };
 const dist = path.resolve("dist/public");
 const screenshots = path.resolve("artifacts/estimate-ui");
+
+type PageLog = {
+  label: string;
+  page: Page;
+  pageErrors: string[];
+  requestFailures: { method: string; url: string; error: string | undefined }[];
+  estimateResponses: { method: string; url: string; status: number }[];
+};
+
+function watchPage(pages: PageLog[], label: string, page: Page): Page {
+  const log: PageLog = { label, page, pageErrors: [], requestFailures: [], estimateResponses: [] };
+  pages.push(log);
+  page.on("pageerror", (error) => log.pageErrors.push(error.stack ?? error.message));
+  page.on("requestfailed", (request) => log.requestFailures.push({
+    method: request.method(), url: request.url().split(/[?#]/, 1)[0], error: request.failure()?.errorText,
+  }));
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname.startsWith("/api/estimates/slug/")) {
+      log.estimateResponses.push({ method: response.request().method(), url: response.url(), status: response.status() });
+    }
+  });
+  return page;
+}
+
+async function saveFailure(engine: string, error: unknown, pages: PageLog[]) {
+  await mkdir(screenshots, { recursive: true });
+  const states = await Promise.all(pages.map(async ({ label, page, pageErrors, requestFailures, estimateResponses }) => {
+    const screenshotName = `${engine}-failure-${label}.png`;
+    const [body, screenshot] = await Promise.allSettled([
+      page.locator("body").innerText({ timeout: 3_000 }),
+      page.screenshot({ path: path.join(screenshots, screenshotName), timeout: 3_000 }),
+    ]);
+    return {
+      label, url: page.url(),
+      body: body.status === "fulfilled" ? body.value.slice(0, 20_000) : undefined,
+      bodyError: body.status === "rejected" ? String(body.reason) : undefined,
+      screenshot: screenshot.status === "fulfilled" ? screenshotName : undefined,
+      screenshotError: screenshot.status === "rejected" ? String(screenshot.reason) : undefined,
+      pageErrors, requestFailures, estimateResponses,
+    };
+  }));
+  await writeFile(path.join(screenshots, `${engine}-failure.json`), JSON.stringify({
+    error: error instanceof Error ? error.stack ?? error.message : String(error),
+    pages: states,
+  }, null, 2));
+}
+
+async function openProtectedEstimate(page: Page, proposalUrl: string, estimateUrl: string) {
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) => candidate.url() === estimateUrl && candidate.request().method() === "GET"),
+    page.goto(proposalUrl),
+  ]);
+  assert.equal(response.status(), 200, "protected estimate GET from the browser");
+  const gated = await response.json();
+  assert.equal(gated.hasAccessCode, true);
+  assert.equal("services" in gated, false, "protected estimate GET redacts services");
+  await page.getByRole("heading", { name: "Enter access code" }).waitFor();
+}
 
 async function capture(page: Page, engine: string, name: string) {
   if (!process.env.CI && !process.env.E2E_SCREENSHOTS) return;
@@ -29,12 +87,12 @@ async function capture(page: Page, engine: string, name: string) {
 function comparisonServices(baseUrl: string): EstimateServiceItem[] {
   return [
     {
-      type: "custom", title: "Website refresh", subtitle: "OPTION A", description: `Refresh the existing site with three service pages. See the project notes at ${baseUrl}/reference-demo.`,
+      type: "custom", title: "New Essential Website", subtitle: "OPTION A", description: `Build a new site with three service pages using a prebuilt project structure. See the project notes at ${baseUrl}/reference-demo.`,
       price: "$1,200 one-time", features: ["Three responsive pages", "Contact form"], order: 0,
       reference: { url: `${baseUrl}/reference-demo`, thumbnailUrl: `${baseUrl}/reference-preview.svg`, title: "Northside Workshop", titlePt: "Oficina Northside", caption: "Example of a compact service website." },
     },
     {
-      type: "catalog", sourceId: 1, title: "Complete rebuild", description: "Rebuild the site and move the existing content.",
+      type: "catalog", sourceId: 1, title: "New Custom Website", description: "Build a new site with a custom design and six service pages.",
       price: "$2,400 one-time", features: [], order: 1,
       reference: { url: `${baseUrl}/reference-demo`, thumbnailUrl: `${baseUrl}/missing-preview.png`, title: "Eastwood Studio" },
     },
@@ -42,10 +100,10 @@ function comparisonServices(baseUrl: string): EstimateServiceItem[] {
       type: "custom", title: "Compare the website options", description: "Both options include a handover after launch.", price: "", features: [], order: 2,
       reference: { url: `${baseUrl}/reference-demo`, title: "Comparison guide" },
       comparison: {
-        columns: [{ label: "Website refresh", price: "$1,200" }, { label: "Complete rebuild", price: "$2,400" }],
+        columns: [{ label: "New Essential Website", price: "$1,200" }, { label: "New Custom Website", price: "$2,400" }],
         rows: [
           { label: "Pages", values: ["3 pages", "6 pages"], valuesPt: ["3 páginas", "6 páginas"] },
-          { label: "Content", values: ["Keep existing copy", "Reorganize and move existing copy"] },
+          { label: "Content", values: ["Client supplies final copy", "Write original page copy"] },
           { label: "Training", values: ["Recorded handover", "Recorded handover and live walkthrough"] },
         ],
       },
@@ -71,11 +129,17 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
     app.use(express.static(dist, { index: false }));
     app.get(/.*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
 
-    const { server, baseUrl } = await listen(app);
+    const pages: PageLog[] = [];
+    const fail = async (error: unknown): Promise<never> => {
+      await saveFailure(engine, error, pages).catch((diagnosticsError) => console.warn("Could not write estimate E2E diagnostics", diagnosticsError));
+      throw error;
+    };
+    const { server, baseUrl } = await listen(app).catch(fail);
     try {
-      const browser = await engines[engine].launch();
+      const browser = await engines[engine].launch().catch(fail);
       try {
         const adminContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, extraHTTPHeaders: { "x-test-admin": "1" } });
+        const admin = watchPage(pages, "admin", await adminContext.newPage());
         const services = comparisonServices(baseUrl);
         const created = await adminContext.request.post(`${baseUrl}/api/estimates`, {
           data: { clientName: "Demo Client", companyName: "Demo Workshop", accessCode: "demo-code", services },
@@ -84,7 +148,6 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         const estimate = (await created.json()) as Estimate;
         assert.deepEqual(estimate.services, services);
 
-        const admin = await adminContext.newPage();
         await admin.goto(`${baseUrl}/admin/estimates`);
         await admin.getByRole("button", { name: "Edit estimate", exact: true }).click();
         const dialog = admin.getByRole("dialog", { name: "Edit Estimate" });
@@ -109,13 +172,10 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         assert.equal(saved.services[2].reference?.caption, "An example to review alongside both options.");
 
         const desktopContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-        const desktop = await desktopContext.newPage();
+        const desktop = watchPage(pages, "desktop", await desktopContext.newPage());
         const proposal = `${baseUrl}/e/${estimate.slug}?preview`;
-        const gated = await desktop.request.get(`${baseUrl}/api/estimates/slug/${estimate.slug}`);
-        assert.equal(gated.status(), 200);
-        assert.equal("services" in await gated.json(), false);
-        await desktop.goto(`${proposal}#2`);
-        await desktop.getByRole("heading", { name: "Enter access code" }).waitFor();
+        const estimateUrl = `${baseUrl}/api/estimates/slug/${estimate.slug}`;
+        await openProtectedEstimate(desktop, `${proposal}#2`, estimateUrl);
         assert.equal(await desktop.getByTestId("estimate-reference-card").count(), 0);
         await desktop.getByRole("textbox", { name: "Enter access code" }).fill("demo-code");
         await desktop.getByRole("button", { name: "Unlock Proposal" }).click();
@@ -130,6 +190,8 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         assert.match(await link.getAttribute("rel") ?? "", /\bnoopener\b.*\bnoreferrer\b/);
         const thumbnail = link.locator("img");
         assert.equal(await thumbnail.getAttribute("alt"), "Northside Workshop website preview");
+        const previewBox = await thumbnail.boundingBox();
+        assert.ok(previewBox && previewBox.width <= 100 && previewBox.height <= 72, "reference remains a small thumbnail");
         await desktop.waitForFunction(() => {
           const image = document.querySelector<HTMLImageElement>("[data-testid='estimate-screen-slide'] [data-testid='estimate-reference-card'] img");
           return image?.complete && image.naturalWidth > 0;
@@ -168,14 +230,16 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         assert.equal(await screen.isVisible(), false);
 
         const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
-        const mobile = await mobileContext.newPage();
-        await mobile.goto(`${proposal}#3`);
+        const mobile = watchPage(pages, "mobile", await mobileContext.newPage());
+        await openProtectedEstimate(mobile, `${proposal}#3`, estimateUrl);
         await mobile.getByRole("textbox", { name: "Enter access code" }).fill("demo-code");
         await mobile.getByRole("button", { name: "Unlock Proposal" }).click();
         const mobileScreen = mobile.getByTestId("estimate-screen-slide");
         const mobileLink = mobileScreen.getByRole("link", { name: "View website: Northside Workshop" });
         await mobileLink.waitFor();
         await mobileLink.scrollIntoViewIfNeeded();
+        const mobilePreview = await mobileLink.locator("img").boundingBox();
+        assert.ok(mobilePreview && mobilePreview.width <= 100 && mobilePreview.height <= 72, "mobile reference remains a small thumbnail");
         await capture(mobile, engine, "mobile-reference");
         await mobile.getByRole("button", { name: "Go to section 5" }).click();
         const mobileTable = mobileScreen.getByRole("table", { name: "Compare the website options" });
@@ -198,6 +262,8 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         await mobile.getByRole("heading", { name: "We help businesses grow smarter." }).waitFor();
         await mobile.getByRole("button", { name: "Go to section 3" }).click();
         await mobileScreen.getByText("$100", { exact: true }).waitFor();
+      } catch (error) {
+        await fail(error);
       } finally {
         await browser.close();
       }

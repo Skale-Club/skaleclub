@@ -1,6 +1,18 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      review_mode:
+        description: Capture website references or review a public proposal
+        type: choice
+        default: reference-capture
+        options:
+          - reference-capture
+          - proposal-review
+      proposal_url:
+        description: Public proposal URL for proposal review mode
+        type: string
   pull_request:
     branches:
       - main
@@ -9,7 +21,7 @@ on:
       - main
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'visual-review' || 'check' }}
   cancel-in-progress: true
 
 permissions:
@@ -17,6 +29,7 @@ permissions:
 
 jobs:
   check:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Disposable database for the *.pg.test.ts suites.
@@ -74,7 +87,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: estimate-ui-${{ github.run_id }}
+          name: estimate-ui-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/estimate-ui/
           retention-days: 7
           if-no-files-found: ignore
@@ -105,7 +118,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: estimate-visual-review-${{ github.run_id }}
+          name: estimate-visual-review-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/estimate-review/
           retention-days: 7
           if-no-files-found: error

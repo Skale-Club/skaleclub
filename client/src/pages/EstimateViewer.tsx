@@ -332,9 +332,11 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
     return (
       <>
         {gradientOverlay}
-        <div className={cn('relative mx-auto w-full min-w-0 [overflow-wrap:anywhere]', wide
+        <div className={cn('relative mx-auto w-full min-w-0 [overflow-wrap:anywhere]', comparison
           ? 'max-w-7xl pl-5 pr-12 sm:pl-8 sm:pr-14 md:px-24 print:px-0'
-          : 'px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl')}>
+          : reference
+            ? 'max-w-4xl pl-5 pr-12 sm:pl-8 sm:pr-14 md:px-16 print:px-0'
+            : 'px-6 sm:px-8 md:px-12 lg:px-16 max-w-2xl md:max-w-3xl lg:max-w-4xl')}>
           {comparison ? (
             <>
               {overview}
@@ -342,7 +344,7 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
               {reference && <div className="mt-6 w-full min-w-0 max-w-sm"><EstimateReferenceCard reference={reference} lang={lang} /></div>}
             </>
           ) : (
-            <div className={cn(reference && 'grid items-center gap-7 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)] lg:gap-12 print:grid-cols-2')}>
+            <div>
               <div className="min-w-0">
                 {overview}
                 <p className={cn('text-4xl font-semibold text-white', reference ? 'mb-5 text-sky-100 lg:text-5xl' : 'mb-8 md:text-5xl lg:mb-10 lg:text-6xl')}>{priceLabel}</p>
@@ -357,7 +359,7 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
                   </ul>
                 )}
               </div>
-              {reference && <EstimateReferenceCard reference={reference} lang={lang} />}
+              {reference && <div className="mt-6"><EstimateReferenceCard reference={reference} lang={lang} /></div>}
             </div>
           )}
         </div>

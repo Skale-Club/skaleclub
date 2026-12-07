@@ -43,7 +43,6 @@ export function EstimateReferenceCard({ reference, lang }: { reference: Estimate
   const title = estimateText(reference.title, reference.titlePt, lang);
   const caption = estimateText(reference.caption ?? '', reference.captionPt, lang);
   const imageUrl = reference.thumbnailUrl ? parseEstimateWebUrl(reference.thumbnailUrl)?.href : undefined;
-  const domain = site.hostname.replace(/^www\./i, '');
   const pt = lang === 'pt-BR';
   const action = pt ? 'Ver site' : 'View website';
 
@@ -54,9 +53,9 @@ export function EstimateReferenceCard({ reference, lang }: { reference: Estimate
       rel="noopener noreferrer"
       aria-label={`${action}: ${title}`}
       data-testid="estimate-reference-card"
-      className="group block min-w-0 overflow-hidden rounded-2xl border border-sky-200/20 bg-zinc-900 text-white shadow-[0_20px_70px_-32px_rgba(56,189,248,.45)] transition-colors hover:border-sky-300/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300"
+      className="group flex w-full max-w-md min-w-0 items-center gap-3 rounded-lg border border-white/10 bg-white/[.025] p-2.5 text-white transition-colors hover:border-sky-300/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300"
     >
-      <div className="relative aspect-video overflow-hidden border-b border-white/10 bg-zinc-800">
+      <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded bg-zinc-800 sm:h-16 sm:w-24">
         {imageUrl && failedUrl !== imageUrl ? (
           <img
             src={imageUrl}
@@ -67,20 +66,16 @@ export function EstimateReferenceCard({ reference, lang }: { reference: Estimate
             className="h-full w-full object-cover object-top transition-transform duration-300 motion-safe:group-hover:scale-[1.025]"
           />
         ) : (
-          <div data-testid="estimate-reference-fallback" className="flex h-full items-center justify-center bg-gradient-to-br from-sky-950 via-zinc-900 to-zinc-950 p-5 text-sky-200">
-            <div className="flex min-w-0 flex-col items-center gap-3 text-center">
-              <Globe2 className="h-7 w-7" aria-hidden="true" />
-              <span className="text-sm font-medium [overflow-wrap:anywhere]">{domain}</span>
-            </div>
+          <div data-testid="estimate-reference-fallback" className="flex h-full items-center justify-center bg-zinc-800 text-zinc-400">
+            <Globe2 className="h-5 w-5" aria-hidden="true" />
           </div>
         )}
       </div>
-      <div className="min-w-0 space-y-2.5 p-4 sm:p-5 [overflow-wrap:anywhere]">
-        <p className="text-xs font-semibold tracking-wide text-sky-200">{domain}</p>
-        <p className="text-lg font-semibold leading-snug">{title}</p>
-        {caption && <p className="text-sm leading-relaxed text-zinc-300">{caption}</p>}
-        <span className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-sky-200 px-3.5 py-2 text-sm font-semibold text-zinc-950 transition-colors group-hover:bg-white">
-          {action}<ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+        <p className="text-sm font-medium leading-snug text-zinc-200">{title}</p>
+        {caption && <p className="text-xs leading-snug text-zinc-400">{caption}</p>}
+        <span className="inline-flex items-center gap-1 text-xs text-sky-200 underline underline-offset-2 group-hover:text-white">
+          {action}<ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
         </span>
       </div>
     </a>
