@@ -95,7 +95,6 @@ export function EstimateComparisonTable({ comparison, lang, title }: { compariso
             {comparison.columns.map((column, index) => (
               <th key={index} scope="col" className="border-l border-white/10 p-2 align-top sm:p-5">
                 <span className="block text-sm font-semibold leading-snug text-white sm:text-lg">{estimateText(column.label, column.labelPt, lang)}</span>
-                <span className="mt-2 block text-base font-semibold leading-tight text-sky-200 sm:text-2xl">{estimateText(column.price, column.pricePt, lang)}</span>
               </th>
             ))}
           </tr>
@@ -115,6 +114,18 @@ export function EstimateComparisonTable({ comparison, lang, title }: { compariso
             );
           })}
         </tbody>
+        <tfoot className="border-t border-white/15 bg-sky-300/[.09]">
+          <tr className="align-top">
+            <th scope="row" className="p-2 text-xs font-semibold leading-relaxed text-zinc-300 sm:p-4 sm:text-sm">
+              {lang === 'pt-BR' ? 'Valor' : 'Price'}
+            </th>
+            {comparison.columns.map((column, index) => (
+              <td key={index} className="border-l border-white/10 p-2 text-sm font-semibold leading-snug text-sky-200 sm:p-4 sm:text-xl">
+                {estimateText(column.price, column.pricePt, lang)}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
       </table>
     </div>
   );
