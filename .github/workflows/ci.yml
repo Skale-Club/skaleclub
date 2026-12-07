@@ -70,5 +70,5 @@ jobs:
         env:
           E2E_BROWSERS: chromium,firefox,webkit
 
-      - name: Dependency audit (high and above, prod deps only)
-        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency audit (high and above, runtime and build dependencies)
+        run: npm audit --audit-level=high

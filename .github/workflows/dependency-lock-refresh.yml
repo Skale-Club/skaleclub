@@ -18,10 +18,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Refresh vulnerable resolutions without running package scripts
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
-      - name: Verify production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      - name: Resolve patched transitive versions without package scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify runtime and build dependencies
+        run: npm audit --audit-level=high
       - name: Retain the lock candidate for review
         if: always()
         uses: actions/upload-artifact@v4
