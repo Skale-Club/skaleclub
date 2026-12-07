@@ -10,6 +10,8 @@ The row and its **View website** action open the website in a new tab. The desti
 
 ## Compare two project options
 
+The **About Skale Club** introduction remains before the offers in every estimate. Adding references or comparisons must preserve the company presentation in both languages.
+
 1. Select **Add comparison slide** to create a custom service. To convert an existing custom service, select **Add comparison** on its row.
 2. Enter a title and brief description. Give each of the two options a label and price. Add 1–12 scope rows, each with a label and a value for both options.
 3. Add a website reference on the same service if it helps explain the comparison. It appears below the table.
