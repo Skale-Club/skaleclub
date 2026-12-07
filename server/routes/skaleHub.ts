@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express, Request } from "express";
 import crypto from "crypto";
@@ -171,7 +172,7 @@ export function registerSkaleHubRoutes(app: Express) {
       }
       const parsed = hubRegisterRequestSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0].message });
+        return res.status(400).json({ message: parsed.error.issues[0].message });
       }
 
       const live = await getPublicHubLive();
@@ -280,7 +281,7 @@ export function registerSkaleHubRoutes(app: Express) {
 
       const parsed = hubAccessRequestSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0].message });
+        return res.status(400).json({ message: parsed.error.issues[0].message });
       }
 
       // Identity comes ONLY from the signed token issued by /register. There is
@@ -410,7 +411,7 @@ export function registerSkaleHubRoutes(app: Express) {
       const rawStatus = typeof req.query.status === "string" ? req.query.status : undefined;
       const parsedStatus = hubLiveStatusSchema.optional().safeParse(rawStatus);
       if (!parsedStatus.success) {
-        return res.status(400).json({ message: parsedStatus.error.errors[0].message });
+        return res.status(400).json({ message: parsedStatus.error.issues[0].message });
       }
 
       return res.json(await storage.listHubLiveSummaries(parsedStatus.data));
@@ -447,7 +448,7 @@ export function registerSkaleHubRoutes(app: Express) {
     try {
       const parsed = insertHubLiveSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0].message });
+        return res.status(400).json({ message: parsed.error.issues[0].message });
       }
 
       const windowError = validateLiveWindow(parsed.data);
@@ -485,9 +486,9 @@ export function registerSkaleHubRoutes(app: Express) {
         return res.status(404).json({ message: "Live not found" });
       }
 
-      const parsed = insertHubLiveSchema.partial().safeParse(req.body);
+      const parsed = partialUpdateSchema(insertHubLiveSchema).safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0].message });
+        return res.status(400).json({ message: parsed.error.issues[0].message });
       }
 
       const windowError = validateLiveWindow({

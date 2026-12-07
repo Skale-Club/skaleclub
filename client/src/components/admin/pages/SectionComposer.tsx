@@ -27,20 +27,23 @@ interface SectionComposerProps {
   onChange: (value: string) => void;
 }
 
-function schemaShape(type: RegisteredSectionType) {
-  const schema = sectionPropsSchemas[type];
-  return "shape" in schema ? (schema as z.AnyZodObject).shape : {};
+function schemaShape(type: RegisteredSectionType): Record<string, z.ZodType> {
+  return sectionPropsSchemas[type].shape;
 }
 
-function unwrap(schema: z.ZodTypeAny): z.ZodTypeAny {
-  let current = schema;
+function unwrap(schema: z.ZodType): z.core.$ZodType {
+  let current: z.core.$ZodType = schema;
   while (
     current instanceof z.ZodOptional ||
     current instanceof z.ZodNullable ||
     current instanceof z.ZodDefault ||
-    current instanceof z.ZodEffects
+    current instanceof z.ZodPipe
   ) {
-    current = current instanceof z.ZodEffects ? current._def.schema : current._def.innerType;
+    if (current instanceof z.ZodPipe) {
+      current = current.in instanceof z.ZodTransform ? current.out : current.in;
+    } else {
+      current = current.unwrap();
+    }
   }
   return current;
 }

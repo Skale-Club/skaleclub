@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express } from "express";
 import crypto from "crypto";
@@ -176,7 +177,7 @@ export function registerEstimatesRoutes(app: Express) {
       const bodySchema = insertEstimateSchema.omit({ slug: true });
       const parsed = bodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const slug = await buildUniqueEstimateSlug(parsed.data);
       const estimate = await storage.createEstimate({ ...parsed.data, slug });
@@ -188,10 +189,10 @@ export function registerEstimatesRoutes(app: Express) {
 
   app.put("/api/estimates/:id", requireAdmin, async (req, res) => {
     try {
-      const updateSchema = insertEstimateSchema.partial();
+      const updateSchema = partialUpdateSchema(insertEstimateSchema);
       const parsed = updateSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const existing = await storage.getEstimate(Number(routeParam(req, "id")));
       if (!existing) return res.status(404).json({ message: "Estimate not found" });
@@ -215,7 +216,7 @@ export function registerEstimatesRoutes(app: Express) {
     try {
       const parsed = thumbnailSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const existing = await storage.getEstimate(Number(routeParam(req, "id")));
       if (!existing) return res.status(404).json({ message: "Estimate not found" });

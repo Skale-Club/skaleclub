@@ -73,7 +73,7 @@ export async function registerStorageRoutes(app: Express, requireAdmin: any) {
     try {
       const parsed = uploadBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Invalid upload payload" });
+        return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid upload payload" });
       }
       const { filename, data } = parsed.data;
       const buffer = Buffer.from(data, 'base64');

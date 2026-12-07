@@ -12,6 +12,7 @@
 // (which itself snapshots the row being overwritten) after validating it, then
 // adds a 'restore' marker revision.
 
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { desc, eq, and, sql } from "drizzle-orm";
 import { db } from "../db.js";
 import { contentRevisions, updatePageSchema, updateFormSchema, insertCompanySettingsSchema } from "#shared/schema.js";
@@ -108,8 +109,9 @@ function pick(snap: Record<string, unknown>, keys: string[]): Record<string, unk
   return out;
 }
 
-function fail(prefix: string, issues: { path: (string | number)[]; message: string }[]): never {
-  throw new RevisionError(`${prefix}: ${issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`, 422);
+function fail(prefix: string, issues: { path: PropertyKey[]; message: string }[]): never {
+  const detail = issues.map(({ path, message }) => `${path.map(String).join(".")} ${message}`).join("; ");
+  throw new RevisionError(`${prefix}: ${detail}`, 422);
 }
 
 /** Validate a revision's snapshot and write it back through the regular update path. */
@@ -151,7 +153,7 @@ export async function restoreRevision(id: string): Promise<{ entity: string; ent
         throw new RevisionError("Target company settings row no longer exists", 404);
       }
       const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = snap as Record<string, unknown>;
-      const parsed = insertCompanySettingsSchema.partial().safeParse(rest);
+      const parsed = partialUpdateSchema(insertCompanySettingsSchema).safeParse(rest);
       if (!parsed.success) fail("Invalid company settings snapshot", parsed.error.issues);
       await storage.updateCompanySettings(parsed.data as any);
       break;

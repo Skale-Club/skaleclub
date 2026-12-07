@@ -19,7 +19,7 @@ const result = schema.safeParse(fixtures);
 
 if (!result.success) {
   console.error("FAIL: SlideBlock schema validation errors:");
-  console.error(JSON.stringify(result.error.errors, null, 2));
+  console.error(JSON.stringify(result.error.issues, null, 2));
   process.exit(1);
 }
 

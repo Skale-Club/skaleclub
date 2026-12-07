@@ -140,7 +140,7 @@ export function registerUploadRoutes(app: Express) {
       parsed = deleteBodySchema.parse(req.body);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Invalid payload", errors: err.errors });
+        return res.status(400).json({ message: "Invalid payload", errors: err.issues });
       }
       throw err;
     }
@@ -168,7 +168,7 @@ export function registerUploadRoutes(app: Express) {
       parsed = uploadBodySchema.parse(req.body);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Invalid upload payload", errors: err.errors });
+        return res.status(400).json({ message: "Invalid upload payload", errors: err.issues });
       }
       throw err;
     }

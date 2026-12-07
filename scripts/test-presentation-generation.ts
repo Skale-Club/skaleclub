@@ -160,8 +160,8 @@ async function main() {
       const rawInput = JSON.parse(toolCall.function.arguments);
       const validation = z.array(slideBlockSchema).safeParse(rawInput.slides);
       if (!validation.success) {
-        console.log(`\n===== ${title} =====\n  ❌ Zod validation failed: ${validation.error.errors.length} errors`);
-        console.log(JSON.stringify(validation.error.errors.slice(0, 3), null, 2));
+        console.log(`\n===== ${title} =====\n  ❌ Zod validation failed: ${validation.error.issues.length} errors`);
+        console.log(JSON.stringify(validation.error.issues.slice(0, 3), null, 2));
         allPassed = false;
         continue;
       }

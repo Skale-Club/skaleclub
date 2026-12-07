@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express } from "express";
 import { z } from "zod";
@@ -21,10 +22,10 @@ export function registerNotificationRoutes(app: Express) {
       if (!Number.isInteger(id) || id <= 0) {
         return res.status(400).json({ message: "Invalid template id" });
       }
-      const updateSchema = insertNotificationTemplateSchema.partial();
+      const updateSchema = partialUpdateSchema(insertNotificationTemplateSchema);
       const parsed = updateSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0].message });
+        return res.status(400).json({ message: parsed.error.issues[0].message });
       }
       const updated = await storage.upsertNotificationTemplate({ ...parsed.data, id } as Parameters<typeof storage.upsertNotificationTemplate>[0]);
       return res.json(updated);
@@ -38,7 +39,7 @@ export function registerNotificationRoutes(app: Express) {
     try {
       const parsed = insertNotificationTemplateSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0].message });
+        return res.status(400).json({ message: parsed.error.issues[0].message });
       }
       const created = await storage.upsertNotificationTemplate(parsed.data);
       return res.status(201).json(created);

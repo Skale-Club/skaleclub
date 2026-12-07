@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express } from "express";
 import crypto from "crypto";
@@ -112,7 +113,7 @@ export function registerPresentationsRoutes(app: Express) {
     try {
       const parsed = insertPresentationSchema.pick({ title: true, slug: true, slides: true }).safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const slug = parsed.data.slug
         ? normalizeCustomSlug(parsed.data.slug)
@@ -138,7 +139,7 @@ export function registerPresentationsRoutes(app: Express) {
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const { base64, filename, mimeType } = parsed.data;
       const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '');
@@ -176,10 +177,10 @@ export function registerPresentationsRoutes(app: Express) {
   // IDs are UUID strings — do NOT call Number(routeParam(req, "id"))
   app.put("/api/presentations/:id", requireAdmin, async (req, res) => {
     try {
-      const updateSchema = insertPresentationSchema.partial();
+      const updateSchema = partialUpdateSchema(insertPresentationSchema);
       const parsed = updateSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const existing = await storage.getPresentation(routeParam(req, "id"));
       if (!existing) return res.status(404).json({ message: "Presentation not found" });
@@ -206,7 +207,7 @@ export function registerPresentationsRoutes(app: Express) {
     try {
       const parsed = thumbnailSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const existing = await storage.getPresentation(routeParam(req, "id"));
       if (!existing) return res.status(404).json({ message: "Presentation not found" });

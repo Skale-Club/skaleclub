@@ -23,7 +23,7 @@ export function registerMcpRoutes(app: Express) {
   // Create token — raw token returned once, never again
   app.post("/api/mcp/tokens", requireAdmin, async (req, res) => {
     const parsed = insertApiTokenSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: "Invalid body", errors: parsed.error.errors });
+    if (!parsed.success) return res.status(400).json({ message: "Invalid body", errors: parsed.error.issues });
 
     const { token, rawToken } = await createApiToken(parsed.data.name);
     const { tokenHash: _h, ...safe } = token;

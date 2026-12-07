@@ -135,7 +135,7 @@ export function registerWhatsappChatLeadRoutes(app: Express) {
         res.status(201).json({ success: true, leadId: lead.id });
       } catch (err: any) {
         if (err instanceof z.ZodError) {
-          return res.status(400).json({ message: err.errors?.[0]?.message || "Validation error" });
+          return res.status(400).json({ message: err.issues?.[0]?.message || "Validation error" });
         }
         // Public endpoint: never echo the internal error back to the caller.
         console.error("[forms] whatsapp-chat lead failed:", err);

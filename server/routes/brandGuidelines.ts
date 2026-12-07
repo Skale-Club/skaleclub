@@ -18,7 +18,7 @@ export function registerBrandGuidelinesRoutes(app: Express) {
   app.put("/api/brand-guidelines", requireAdmin, async (req, res) => {
     const parsed = brandGuidelinesSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     const updated = await storage.upsertBrandGuidelines(parsed.data.content);
     res.json(updated);

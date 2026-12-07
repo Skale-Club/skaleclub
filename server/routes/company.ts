@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express, Request } from "express";
 import { z } from "zod";
@@ -96,7 +97,7 @@ export function registerCompanyRoutes(app: Express) {
 
   app.put('/api/company-settings', requireAdmin, async (req, res) => {
     try {
-      const validatedData = insertCompanySettingsSchema.partial().parse(req.body);
+      const validatedData = partialUpdateSchema(insertCompanySettingsSchema).parse(req.body);
       if (validatedData.socialLinks) {
         validatedData.socialLinks = normalizeSocialLinks(validatedData.socialLinks);
       }
@@ -116,7 +117,7 @@ export function registerCompanyRoutes(app: Express) {
       res.json(settings);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       sendError(res, err, "Failed to update company settings");
     }
@@ -147,7 +148,7 @@ export function registerCompanyRoutes(app: Express) {
       res.json(leads);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Invalid filters', errors: err.errors });
+        return res.status(400).json({ message: 'Invalid filters', errors: err.issues });
       }
       sendError(res, err, "Failed to load form leads");
     }
@@ -167,7 +168,7 @@ export function registerCompanyRoutes(app: Express) {
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       console.error('[company] PUT /api/form-leads/:id failed:', err);
       res.status(500).json({ message: 'Failed to update lead' });

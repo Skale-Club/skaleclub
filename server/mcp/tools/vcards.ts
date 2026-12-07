@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { and, eq, ne } from "drizzle-orm";
@@ -19,7 +20,7 @@ const objectParam = z.preprocess((v) => {
     }
   }
   return v;
-}, z.record(z.unknown()));
+}, z.record(z.string(), z.unknown()));
 
 const text = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
 
@@ -95,7 +96,7 @@ export function registerVCardTools(server: McpServer, audit: AuditFn, tokenId: s
       const parsed = insertVCardSchema.safeParse(vcard);
       if (!parsed.success) {
         await audit({ tokenId, tokenPrefix, toolName: "vcards_create", action: "create", result: "error", errorMessage: "Validation error", ipAddress: ip });
-        return text({ error: "Validation error", issues: parsed.error.errors });
+        return text({ error: "Validation error", issues: parsed.error.issues });
       }
       const data = parsed.data;
       const existing = await db.select().from(vcards).where(eq(vcards.username, data.username));
@@ -122,10 +123,10 @@ export function registerVCardTools(server: McpServer, audit: AuditFn, tokenId: s
     "Patch one business card by numeric id (see vcards_list); only the fields in `patch` change. A new username must not belong to another card. No delete: archive with patch {\"isActive\":false}, restore with {\"isActive\":true}. socialLinks replaces the whole array.",
     { id: z.number().int().positive(), patch: objectParam },
     async ({ id, patch }) => {
-      const parsed = insertVCardSchema.partial().safeParse(patch);
+      const parsed = partialUpdateSchema(insertVCardSchema).safeParse(patch);
       if (!parsed.success) {
         await audit({ tokenId, tokenPrefix, toolName: "vcards_update", action: "update", result: "error", errorMessage: "Validation error", ipAddress: ip });
-        return text({ error: "Validation error", issues: parsed.error.errors });
+        return text({ error: "Validation error", issues: parsed.error.issues });
       }
       const data = parsed.data;
       const [current] = await db.select().from(vcards).where(eq(vcards.id, id));

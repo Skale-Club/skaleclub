@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { storage } from "../../storage.js";
@@ -22,7 +23,7 @@ const objectParam = z.preprocess((v) => {
     }
   }
   return v;
-}, z.record(z.unknown()));
+}, z.record(z.string(), z.unknown()));
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -73,10 +74,10 @@ export function registerSettingsTools(server: McpServer, audit: AuditFn, tokenId
       for (const [key, value] of Object.entries(patch)) {
         merged[key] = deepMerge((current as Record<string, unknown>)[key], value);
       }
-      const parsed = insertCompanySettingsSchema.partial().safeParse(merged);
+      const parsed = partialUpdateSchema(insertCompanySettingsSchema).safeParse(merged);
       if (!parsed.success) {
         await audit({ tokenId, tokenPrefix, toolName: "company_settings_update", action: "update", result: "error", errorMessage: "Validation error", ipAddress: ip });
-        return text({ error: "Validation error", issues: parsed.error.errors });
+        return text({ error: "Validation error", issues: parsed.error.issues });
       }
       const data = parsed.data;
       if (data.socialLinks) data.socialLinks = normalizeSocialLinks(data.socialLinks);
@@ -122,10 +123,10 @@ export function registerSettingsTools(server: McpServer, audit: AuditFn, tokenId
     "Patch one portfolio service (the X-branded apps) by id: title, subtitle, description, price, priceLabel, features, imageUrl, logoIconUrl, order, isActive, badgeText, toolUrl, ... Validated like the admin panel. List ids with portfolio_services_list.",
     { id: z.number().int().positive(), patch: objectParam },
     async ({ id, patch }) => {
-      const parsed = insertPortfolioServiceSchema.partial().safeParse(patch);
+      const parsed = partialUpdateSchema(insertPortfolioServiceSchema).safeParse(patch);
       if (!parsed.success) {
         await audit({ tokenId, tokenPrefix, toolName: "portfolio_services_update", action: "update", result: "error", errorMessage: "Validation error", ipAddress: ip });
-        return text({ error: "Validation error", issues: parsed.error.errors });
+        return text({ error: "Validation error", issues: parsed.error.issues });
       }
       const existing = await storage.getPortfolioService(id);
       if (!existing) {

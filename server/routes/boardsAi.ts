@@ -222,7 +222,7 @@ export function registerBoardsAiRoutes(app: Express, provider: BoardsAiProvider 
   }
 
   const invalid = (res: import("express").Response, error: z.ZodError) =>
-    res.status(400).json({ message: "Invalid request body", errors: error.errors });
+    res.status(400).json({ message: "Invalid request body", errors: error.issues });
 
   app.get("/api/boards/ai/status", requireAdmin, async (_req, res) => {
     let enabled = false;

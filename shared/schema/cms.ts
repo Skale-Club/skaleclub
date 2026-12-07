@@ -97,11 +97,11 @@ export const insertBlogPostSchema = z.object({
   featureImageUrl: z.string().nullable().optional(),
   status: z.string().default("draft"),
   authorName: z.string().default("Admin"),
-  publishedAt: z.union([z.string(), z.date(), z.null()]).optional().transform(val => {
+  publishedAt: z.union([z.string(), z.date(), z.null()]).transform(val => {
     if (!val) return null;
     if (val instanceof Date) return val;
     return new Date(val);
-  }),
+  }).prefault(null),
 });
 
 export type BlogPost = typeof blogPosts.$inferSelect;

@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -91,7 +92,7 @@ export function registerBlogAutomationRoutes(app: Express) {
       .omit({ lockAcquiredAt: true, lastRunAt: true })
       .safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     // Autopost port gate: automation can only be enabled once an OpenRouter
     // key exists AND both blog models are picked.
@@ -210,7 +211,7 @@ export function registerBlogAutomationRoutes(app: Express) {
   app.post("/api/blog/rss-sources", requireAdmin, async (req, res) => {
     const parsed = insertBlogRssSourceSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     const created = await storage.createRssSource(parsed.data);
     res.status(201).json(created);
@@ -222,9 +223,9 @@ export function registerBlogAutomationRoutes(app: Express) {
     if (!Number.isFinite(id) || id <= 0) {
       return res.status(400).json({ message: "Invalid source id" });
     }
-    const parsed = insertBlogRssSourceSchema.partial().safeParse(req.body);
+    const parsed = partialUpdateSchema(insertBlogRssSourceSchema).safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     const updated = await storage.updateRssSource(id, parsed.data);
     if (!updated) return res.status(404).json({ message: "Source not found" });
@@ -256,7 +257,7 @@ export function registerBlogAutomationRoutes(app: Express) {
     });
     const parsed = querySchema.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     const { status, limit, offset } = parsed.data;
     const rows = await storage.listRssItemsByStatus(status, limit, offset);
@@ -353,7 +354,7 @@ export function registerBlogAutomationRoutes(app: Express) {
     });
     const parsed = bodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     try {
       const result = await runPreview({ rssItemId: parsed.data.rssItemId });
@@ -399,7 +400,7 @@ export function registerBlogAutomationRoutes(app: Express) {
     });
     const parsed = bodySchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     const data = parsed.data;
     // Recompute slug server-side defensively (Info-8: do not trust client slug).
@@ -469,7 +470,7 @@ export function registerBlogAutomationRoutes(app: Express) {
     const bodySchema = z.object({ reason: z.string().max(1000).optional() });
     const parsed = bodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     try {
       // A typed reason DOES ride along from here — unlike the Telegram path,
@@ -518,7 +519,7 @@ export function registerBlogAutomationRoutes(app: Express) {
     });
     const parsed = bodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
 
     const existing = await storage.getTelegramSettings();

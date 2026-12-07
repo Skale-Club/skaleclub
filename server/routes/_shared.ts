@@ -32,7 +32,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
  * driver/provider messages never reach the client.
  */
 export function sendError(res: Response, err: unknown, fallback = "Request failed") {
-  if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", errors: err.errors });
+  if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", errors: err.issues });
   const code = (err as { code?: string })?.code;
   if (code === "23505") return res.status(409).json({ message: "Already exists" });
   if (code === "23503") return res.status(409).json({ message: "Referenced record missing" });

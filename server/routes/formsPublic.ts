@@ -196,7 +196,7 @@ export function registerFormPublicRoutes(app: Express) {
       res.status(201).json({ success: true, leadId: lead.id });
     } catch (err: any) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors?.[0]?.message || "Validation error" });
+        return res.status(400).json({ message: err.issues?.[0]?.message || "Validation error" });
       }
       // Public endpoint: never echo the internal error back to the caller.
       console.error("[forms] skale-hub-group lead failed:", err);
@@ -254,7 +254,7 @@ export function registerFormPublicRoutes(app: Express) {
       res.json(publicLeadView(lead, bookingAvailable));
     } catch (err: any) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors?.[0]?.message || "Validation error" });
+        return res.status(400).json({ message: err.issues?.[0]?.message || "Validation error" });
       }
       if (err?.code === "23505") {
         const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : null;
@@ -492,7 +492,7 @@ export function registerFormPublicRoutes(app: Express) {
         });
       } catch (err: any) {
         if (err instanceof z.ZodError) {
-          return res.status(400).json({ message: "Validation error", errors: err.errors });
+          return res.status(400).json({ message: "Validation error", errors: err.issues });
         }
         sendError(res, err, "Failed to transcribe audio");
       }

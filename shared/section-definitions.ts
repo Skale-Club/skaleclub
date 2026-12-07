@@ -468,7 +468,7 @@ export function migrateManagedSection(section: PersistedManagedSection): Persist
 const currentManagedPageSectionSchema = z.object({
   type: z.string().min(1).max(80),
   version: z.number().int().positive().optional(),
-  props: z.record(z.unknown()).default({}),
+  props: z.record(z.string(), z.unknown()).default({}),
 }).superRefine((section, ctx) => {
   const schema = sectionPropsSchemas[section.type as RegisteredSectionType];
   if (!schema) {

@@ -75,7 +75,7 @@ export function registerBoardsRoutes(app: Express) {
     try {
       const parsed = createBoardSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const slug = await buildUniqueBoardSlug(parsed.data.title);
       const userId = (req.session as { userId?: unknown } | undefined)?.userId;
@@ -102,7 +102,7 @@ export function registerBoardsRoutes(app: Express) {
       // preview, so it is dropped and everything else is stored.
       const parsed = updateBoardSchema.omit({ thumbnailUrl: true }).safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const rawThumbnail = (req.body as { thumbnailUrl?: unknown } | null)?.thumbnailUrl;
       const thumbnail = rawThumbnail === null ? ({ success: true, data: null } as const) : boardThumbnailSchema.safeParse(rawThumbnail);

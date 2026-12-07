@@ -73,7 +73,7 @@ export function registerWhiteboardsRoutes(app: Express) {
     try {
       const parsed = insertWhiteboardSchema.pick({ title: true }).safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const slug = await buildUniqueWhiteboardSlug(parsed.data.title);
       const board = await storage.createWhiteboard({ title: parsed.data.title, slug, scene: EMPTY_WHITEBOARD_SCENE });
@@ -90,7 +90,7 @@ export function registerWhiteboardsRoutes(app: Express) {
     try {
       const parsed = insertWhiteboardSchema.partial().safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const existing = await storage.getWhiteboard(routeParam(req, "id"));
       if (!existing) return res.status(404).json({ message: "Whiteboard not found" });

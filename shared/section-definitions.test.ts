@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { insertPageSchema, updatePageSchema } from "./schema/pages.js";
 import {
   managedPageSectionSchema,
   migrateManagedSection,
@@ -8,6 +9,19 @@ import {
   sectionPropsSchemas,
   sectionStarterProps,
 } from "./section-definitions.js";
+
+test("renaming a page leaves its saved sections, language and visibility intact", () => {
+  const savedPage = { name: "Original", sections: [{ type: "reviews", props: {} }], language: "en", isActive: false };
+  const patch = updatePageSchema.parse({ name: "New name" });
+  assert.deepEqual({ ...savedPage, ...patch }, { ...savedPage, name: "New name" });
+  assert.deepEqual(updatePageSchema.parse({ sections: [], language: "pt", isActive: true }), {
+    sections: [], language: "pt", isActive: true,
+  });
+  assert.equal(updatePageSchema.safeParse({ language: "fr" }).success, false);
+  assert.deepEqual(insertPageSchema.parse({ slug: "new-page", name: "New page" }), {
+    slug: "new-page", name: "New page", sections: [], language: "pt", isActive: true,
+  });
+});
 
 test("every registered section has schema and metadata", () => {
   assert.deepEqual(

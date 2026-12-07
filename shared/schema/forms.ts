@@ -139,7 +139,7 @@ export const insertFormLeadSchema = z.object({
   notificacaoEnviada: z.boolean().default(false),
   dataContato: z.union([z.string(), z.date(), z.null()]).optional(),
   observacoes: z.string().nullable().optional(),
-  customAnswers: z.record(z.string()).default({}),
+  customAnswers: z.record(z.string(), z.string()).default({}),
   ghlContactId: z.string().nullable().optional(),
   ghlSyncStatus: z.string().default("pending"),
   source: z.string().default("form"),
@@ -187,7 +187,7 @@ export const formLeadProgressSchema = z.object({
   utmMedium: z.string().max(200).optional(),
   utmCampaign: z.string().max(200).optional(),
   startedAt: z.string().optional(),
-  customAnswers: z.record(z.string()).optional(),
+  customAnswers: z.record(z.string(), z.string()).optional(),
   __visitorId: z.string().uuid().optional(), // Phase 45 — marketing attribution visitor UUID
 });
 

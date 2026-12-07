@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express } from "express";
 import { z } from "zod";
@@ -60,7 +61,7 @@ export function registerPortfolioRoutes(app: Express) {
       res.status(201).json(service);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       sendError(res, err, "Failed to create service");
     }
@@ -86,12 +87,12 @@ export function registerPortfolioRoutes(app: Express) {
 
   app.put("/api/portfolio-services/:id", requireAdmin, async (req, res) => {
     try {
-      const validatedData = insertPortfolioServiceSchema.partial().parse(req.body);
+      const validatedData = partialUpdateSchema(insertPortfolioServiceSchema).parse(req.body);
       const service = await storage.updatePortfolioService(Number(routeParam(req, "id")), validatedData);
       res.json(service);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       sendError(res, err, "Failed to update service");
     }

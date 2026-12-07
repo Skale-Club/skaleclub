@@ -813,7 +813,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       sendError(res, err, "Failed to update chat settings");
     }
@@ -899,7 +899,7 @@ export async function registerRoutes(
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       console.error('Chat conversation status error:', err);
       res.status(500).json({ message: 'Failed to update conversation' });
@@ -948,7 +948,7 @@ export async function registerRoutes(
 
       const parsed = chatMessageSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: 'Invalid input', errors: parsed.error.errors });
+        return res.status(400).json({ message: 'Invalid input', errors: parsed.error.issues });
       }
       const input = parsed.data;
 

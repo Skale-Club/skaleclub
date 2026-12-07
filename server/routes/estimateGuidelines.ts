@@ -19,7 +19,7 @@ export function registerEstimateGuidelinesRoutes(app: Express) {
   app.put("/api/estimate-guidelines", requireAdmin, async (req, res) => {
     const parsed = estimateGuidelinesSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0].message });
+      return res.status(400).json({ message: parsed.error.issues[0].message });
     }
     const updated = await storage.upsertEstimateGuidelines(parsed.data.content);
     res.json(updated);

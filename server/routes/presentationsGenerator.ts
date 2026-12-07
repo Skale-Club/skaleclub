@@ -184,7 +184,7 @@ export function registerPresentationsGeneratorRoutes(app: Express) {
     try {
       const parsed = transcribeBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Invalid request body", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Invalid request body", errors: parsed.error.issues });
       }
 
       const groqKey =
@@ -223,7 +223,7 @@ export function registerPresentationsGeneratorRoutes(app: Express) {
     try {
       const parsed = generateBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Invalid request body", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Invalid request body", errors: parsed.error.issues });
       }
 
       const geminiIntegration = await storage.getChatIntegration("gemini");
@@ -288,7 +288,7 @@ export function registerPresentationsGeneratorRoutes(app: Express) {
       if (!validation.success) {
         return res.status(422).json({
           message: "Generated slides failed validation",
-          errors: validation.error.errors,
+          errors: validation.error.issues,
         });
       }
 

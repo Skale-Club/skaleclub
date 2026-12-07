@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express, RequestHandler } from "express";
 import { z } from "zod";
@@ -200,7 +201,7 @@ export function registerBlogRoutes(app: Express) {
       res.status(201).json(post);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       sendError(res, err, "Failed to create post");
     }
@@ -208,7 +209,7 @@ export function registerBlogRoutes(app: Express) {
 
   app.put("/api/blog/:id", requireAdmin, async (req, res) => {
     try {
-      const validatedData = insertBlogPostSchema.partial().parse(req.body);
+      const validatedData = partialUpdateSchema(insertBlogPostSchema).parse(req.body);
       if (typeof validatedData.content === "string") {
         validatedData.content = sanitizeBlogHtml(validatedData.content);
       }
@@ -216,7 +217,7 @@ export function registerBlogRoutes(app: Express) {
       res.json(post);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       sendError(res, err, "Failed to update post");
     }

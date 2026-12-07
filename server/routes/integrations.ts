@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express } from "express";
 import { z } from "zod";
@@ -279,8 +280,7 @@ export function registerIntegrationRoutes(app: Express) {
   app.put('/api/integrations/openai', requireAdmin, async (req, res) => {
     try {
       const existing = await storage.getChatIntegration('openai');
-      const payload = insertChatIntegrationsSchema
-        .partial()
+      const payload = partialUpdateSchema(insertChatIntegrationsSchema)
         .extend({ apiKey: z.string().min(10).optional() })
         .parse({ ...req.body, provider: 'openai' });
 
@@ -303,7 +303,7 @@ export function registerIntegrationRoutes(app: Express) {
       res.json({ ...updated, hasKey: !!keyToPersist, apiKey: undefined });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       console.error('[integrations] PUT /api/integrations/openai failed', err);
       res.status(500).json({ message: 'Failed to save OpenAI settings' });
@@ -377,8 +377,7 @@ export function registerIntegrationRoutes(app: Express) {
   app.put('/api/integrations/gemini', requireAdmin, async (req, res) => {
     try {
       const existing = await storage.getChatIntegration('gemini');
-      const payload = insertChatIntegrationsSchema
-        .partial()
+      const payload = partialUpdateSchema(insertChatIntegrationsSchema)
         .extend({
           apiKey: z.string().min(10).optional(),
           presentationModel: z.string().min(1).nullable().optional(),
@@ -411,7 +410,7 @@ export function registerIntegrationRoutes(app: Express) {
       res.json({ ...updated, hasKey: !!keyToPersist, apiKey: undefined });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       console.error('[integrations] PUT /api/integrations/gemini failed', err);
       res.status(500).json({ message: 'Failed to save Gemini settings' });
@@ -483,8 +482,7 @@ export function registerIntegrationRoutes(app: Express) {
   app.put('/api/integrations/openrouter', requireAdmin, async (req, res) => {
     try {
       const existing = await storage.getChatIntegration('openrouter');
-      const payload = insertChatIntegrationsSchema
-        .partial()
+      const payload = partialUpdateSchema(insertChatIntegrationsSchema)
         .extend({ apiKey: z.string().min(10).optional() })
         .parse({ ...req.body, provider: 'openrouter' });
 
@@ -515,7 +513,7 @@ export function registerIntegrationRoutes(app: Express) {
       res.json({ ...updated, hasKey: !!keyToPersist, apiKey: undefined });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       console.error('[integrations] PUT /api/integrations/openrouter failed', err);
       res.status(500).json({ message: 'Failed to save OpenRouter settings' });
@@ -709,7 +707,7 @@ export function registerIntegrationRoutes(app: Express) {
       res.json({ ...settings, id: updated.id });
     } catch (err: any) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Validation error', errors: err.errors });
+        return res.status(400).json({ message: 'Validation error', errors: err.issues });
       }
       console.error('[integrations] PUT /api/integrations/form-transcription failed', err);
       res.status(500).json({ message: 'Failed to save transcription settings' });
@@ -860,7 +858,7 @@ export function registerIntegrationRoutes(app: Express) {
       res.json({ ...settings, authToken: settings.authToken ? '********' : '' });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Invalid Twilio settings payload', errors: err.errors });
+        return res.status(400).json({ message: 'Invalid Twilio settings payload', errors: err.issues });
       }
       sendError(res, err, "Failed to save SMS settings");
     }
@@ -899,7 +897,7 @@ export function registerIntegrationRoutes(app: Express) {
       res.json({ success: true, message: 'Test SMS sent successfully!' });
     } catch (err: any) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ success: false, message: 'Invalid Twilio test payload', errors: err.errors });
+        return res.status(400).json({ success: false, message: 'Invalid Twilio test payload', errors: err.issues });
       }
       console.error('[integrations] POST /api/integrations/sms/test failed', err);
       res.status(500).json({ success: false, message: 'Failed to send test SMS' });
@@ -1065,8 +1063,8 @@ export function registerIntegrationRoutes(app: Express) {
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({
-          message: err.errors?.[0]?.message || 'Invalid Xphere settings payload',
-          errors: err.errors,
+          message: err.issues?.[0]?.message || 'Invalid Xphere settings payload',
+          errors: err.issues,
         });
       }
       res.status(400).json({ message: sanitizeXphereMessage(err) });
@@ -1220,7 +1218,7 @@ export function registerIntegrationRoutes(app: Express) {
       });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Invalid Telegram settings payload', errors: err.errors });
+        return res.status(400).json({ message: 'Invalid Telegram settings payload', errors: err.issues });
       }
       sendError(res, err, "Failed to save Telegram settings");
     }
@@ -1331,7 +1329,7 @@ export function registerIntegrationRoutes(app: Express) {
       });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Invalid email settings payload', errors: err.errors });
+        return res.status(400).json({ message: 'Invalid email settings payload', errors: err.issues });
       }
       sendError(res, err, "Failed to save email settings");
     }

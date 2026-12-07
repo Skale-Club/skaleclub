@@ -4,6 +4,7 @@
 // Section type, version and per-template props are validated from the shared
 // registry before a page can be stored and again before it is rendered.
 
+import { partialUpdateSchema } from "../partial-update-schema.js";
 import {
   pgTable,
   uuid,
@@ -61,7 +62,7 @@ export const insertPageSchema = z.object({
   }).nullable().optional(),
 });
 
-export const updatePageSchema = insertPageSchema.partial();
+export const updatePageSchema = partialUpdateSchema(insertPageSchema);
 
 // TypeScript types derived from Drizzle table + Zod
 export type Page              = typeof pages.$inferSelect;

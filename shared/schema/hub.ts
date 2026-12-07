@@ -10,25 +10,15 @@ function parseHubDateInput(value: string | Date, ctx: z.RefinementCtx): Date {
   return date;
 }
 
-const nullableDateInputSchema = z.union([z.string(), z.date(), z.null()]).optional().transform((value, ctx) => {
-  if (value === undefined) {
-    return undefined;
-  }
-
+const nullableDateInputSchema = z.union([z.string(), z.date(), z.null()]).transform((value, ctx) => {
   if (value === null || (typeof value === "string" && value.trim() === "")) {
     return null;
   }
 
   return parseHubDateInput(value, ctx);
-});
+}).optional();
 
-const dateInputSchema = z.union([z.string(), z.date()]).optional().transform((value, ctx) => {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  return parseHubDateInput(value, ctx);
-});
+const dateInputSchema = z.union([z.string(), z.date()]).transform(parseHubDateInput).optional();
 
 export function normalizeHubPhone(value?: string | null): string | null {
   const digits = (value ?? "").replace(/\D+/g, "");
@@ -178,7 +168,6 @@ export type HubIdentityMatch = z.infer<typeof hubIdentityMatchSchema>;
 const optionalHttpUrlSchema = z
   .string()
   .nullable()
-  .optional()
   .transform((value) => {
     if (value == null) {
       return value;
@@ -196,7 +185,8 @@ const optionalHttpUrlSchema = z
     } catch {
       return false;
     }
-  }, { message: "Must be a valid http(s) URL" });
+  }, { message: "Must be a valid http(s) URL" })
+  .optional();
 
 export const insertHubLiveSchema = z.object({
   slug: z.string().min(1).max(120),
@@ -342,7 +332,7 @@ export const insertHubAccessEventSchema = z.object({
   emailNormalized: z.string().nullable().optional(),
   ipHash: z.string().nullable().optional(),
   userAgent: z.string().nullable().optional(),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   createdAt: dateInputSchema,
 });
 
@@ -360,7 +350,7 @@ export const selectHubAccessEventSchema = z.object({
   emailNormalized: z.string().nullable(),
   ipHash: z.string().nullable(),
   userAgent: z.string().nullable(),
-  metadata: z.record(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()),
   ghlNoteId: z.string().nullable(),
   ghlSyncStatus: z.string(),
   ghlSyncedAt: z.date().nullable(),
@@ -395,7 +385,7 @@ export const hubAccessRequestSchema = z.object({
   participantId: z.number().int().positive(),
   /** Issued by /register; proves the caller registered as `participantId`. */
   accessToken: z.string().max(128),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type UpsertHubParticipantInput = z.infer<typeof upsertHubParticipantSchema>;

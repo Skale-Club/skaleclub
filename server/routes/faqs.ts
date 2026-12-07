@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express } from "express";
 import { z } from "zod";
@@ -24,7 +25,7 @@ export function registerFaqRoutes(app: Express) {
       res.status(201).json(faq);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       sendError(res, err, "Failed to create FAQ");
     }
@@ -32,12 +33,12 @@ export function registerFaqRoutes(app: Express) {
 
   app.put("/api/faqs/:id", requireAdmin, async (req, res) => {
     try {
-      const validatedData = insertFaqSchema.partial().parse(req.body);
+      const validatedData = partialUpdateSchema(insertFaqSchema).parse(req.body);
       const faq = await storage.updateFaq(Number(routeParam(req, "id")), validatedData);
       res.json(faq);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       sendError(res, err, "Failed to update FAQ");
     }

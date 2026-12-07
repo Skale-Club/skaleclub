@@ -132,7 +132,7 @@ export function registerTranslateRoutes(app: Express) {
         if (!parsedBody.success) {
           return res.status(400).json({
             message: "Invalid translation request.",
-            errors: parsedBody.error.errors,
+            errors: parsedBody.error.issues,
           });
         }
         const { targetLanguage, sourceLanguage } = parsedBody.data;

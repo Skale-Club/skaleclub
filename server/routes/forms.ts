@@ -106,7 +106,7 @@ export function registerFormRoutes(app: Express) {
       res.status(201).json(created);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       // Unique violation on slug
       if ((err as any)?.code === "23505") {
@@ -150,7 +150,7 @@ export function registerFormRoutes(app: Express) {
       res.json(updated);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       if ((err as any)?.code === "23505") {
         return res.status(409).json({ message: "A form with that slug already exists" });
@@ -222,7 +222,7 @@ export function registerFormRoutes(app: Express) {
       res.status(201).json(copy);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: err.errors });
+        return res.status(400).json({ message: "Validation error", errors: err.issues });
       }
       sendError(res, err, "Failed to duplicate form");
     }

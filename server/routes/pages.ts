@@ -51,7 +51,7 @@ export function registerPageRoutes(app: Express) {
     try {
       const parsed = insertPageSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const slug = parsed.data.slug.toLowerCase().trim();
       if (isReservedSlug(slug)) {
@@ -72,7 +72,7 @@ export function registerPageRoutes(app: Express) {
     try {
       const parsed = updatePageSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+        return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const existing = await storage.getPage(routeParam(req, "id"));
       if (!existing) return res.status(404).json({ message: "Page not found" });

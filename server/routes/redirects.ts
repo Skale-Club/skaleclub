@@ -1,3 +1,4 @@
+import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
 import type { Express } from "express";
 import { z } from "zod";
@@ -25,20 +26,20 @@ export function registerRedirectRoutes(app: Express) {
       }
       res.status(201).json(await storage.createRedirect(data));
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", errors: err.errors });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", errors: err.issues });
       sendError(res, err, "Failed to create redirect");
     }
   });
 
   app.put("/api/redirects/:id", requireAdmin, async (req, res) => {
     try {
-      const data = insertRedirectSchema.partial().parse(req.body);
+      const data = partialUpdateSchema(insertRedirectSchema).parse(req.body);
       if (data.slug && isReservedSlug(data.slug)) {
         return res.status(400).json({ message: `"${data.slug}" is a reserved path` });
       }
       res.json(await storage.updateRedirect(Number(routeParam(req, "id")), data));
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", errors: err.errors });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", errors: err.issues });
       sendError(res, err, "Failed to update redirect");
     }
   });

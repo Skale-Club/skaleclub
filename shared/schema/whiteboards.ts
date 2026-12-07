@@ -4,7 +4,7 @@ import { z } from "zod";
 // The scene is stored exactly as the Excalidraw editor serializes it. Elements
 // and files are opaque to the server: only the editor reads them.
 export const whiteboardSceneSchema = z.object({
-  elements: z.array(z.record(z.unknown())).max(20_000).default([]),
+  elements: z.array(z.record(z.string(), z.unknown())).max(20_000).default([]),
   appState: z
     .object({
       viewBackgroundColor: z.string().max(64).optional(),
@@ -12,7 +12,7 @@ export const whiteboardSceneSchema = z.object({
     })
     .passthrough()
     .optional(),
-  files: z.record(z.record(z.unknown())).optional(),
+  files: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
 export type WhiteboardScene = z.infer<typeof whiteboardSceneSchema>;

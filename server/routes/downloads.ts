@@ -40,7 +40,7 @@ export function registerDownloadRoutes(app: Express, store = downloadableAppStor
   });
   const save = (create: boolean): RequestHandler => async (req, res) => {
     const parsed = downloadableAppSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: "Validation error", errors: parsed.error.errors });
+    if (!parsed.success) return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
     if (!create && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(routeParam(req, "id"))) return res.status(400).json({ message: "Invalid application id" });
     try {
       const row = create ? await store.create(parsed.data) : await store.update(routeParam(req, "id"), parsed.data);
