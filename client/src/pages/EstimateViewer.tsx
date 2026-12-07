@@ -306,17 +306,26 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
     const comparison = service.type === 'custom' ? service.comparison : undefined;
     const reference = service.reference && parseEstimateWebUrl(service.reference.url) ? service.reference : undefined;
     const isComparison = (item: EstimateServiceItem) => item.type === 'custom' && Boolean(item.comparison);
-    const options = data.services.filter((item) => !isComparison(item));
+    // In a deck with a comparison, the options are the first N non-comparison
+    // slides (N = comparison columns). Later slides (explainers, terms) are not
+    // options and get no "Option x of y" label.
+    const comparisonItem = data.services.find(isComparison);
+    const optionCount = comparisonItem?.type === 'custom' ? comparisonItem.comparison?.columns.length ?? 0 : 0;
     const optionIndex = data.services.slice(0, serviceIndex).filter((item) => !isComparison(item)).length + 1;
-    const serviceLabel = data.services.some(isComparison)
-      ? t.optionOf(optionIndex, options.length)
-      : t.serviceOf(serviceIndex + 1, data.services.length);
+    const serviceLabel = !comparisonItem
+      ? t.serviceOf(serviceIndex + 1, data.services.length)
+      : optionIndex <= optionCount
+        ? t.optionOf(optionIndex, optionCount)
+        : null;
+    const kicker = comparison ? t.comparison : serviceLabel;
     const wide = comparison || reference;
     const overview = (
       <>
-        <p className={cn('text-zinc-400 text-sm uppercase tracking-widest mb-4', !wide && 'md:text-base lg:text-lg')}>
-          {comparison ? t.comparison : serviceLabel}
-        </p>
+        {kicker && (
+          <p className={cn('text-zinc-400 text-sm uppercase tracking-widest mb-4', !wide && 'md:text-base lg:text-lg')}>
+            {kicker}
+          </p>
+        )}
         {sectionLabel && (
           <p className="text-primary text-xs md:text-sm uppercase tracking-widest font-semibold mb-3">
             {sectionLabel}
