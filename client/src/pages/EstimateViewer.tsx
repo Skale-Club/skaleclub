@@ -202,6 +202,7 @@ const i18n = {
     options: 'Project options',
     optionsBody: (references: boolean) => `Review each option's scope and price${references ? ', along with the website references' : ''}. Choose the approach that fits your project so we can confirm the details before work starts.`,
     serviceOf: (n: number, total: number) => `Service ${n} of ${total}`,
+    optionOf: (n: number, total: number) => `Option ${n} of ${total}`,
     comparison: 'Compare options',
     closing: "Let's grow your business.",
     closingBody: 'Ready when you are.',
@@ -216,6 +217,7 @@ const i18n = {
     options: 'Opções para o projeto',
     optionsBody: (references: boolean) => `Confira o escopo e o valor de cada opção${references ? ', além dos sites de referência' : ''}. Escolha a que melhor atende ao seu projeto para confirmarmos os detalhes antes de começar.`,
     serviceOf: (n: number, total: number) => `Serviço ${n} de ${total}`,
+    optionOf: (n: number, total: number) => `Opção ${n} de ${total}`,
     comparison: 'Compare as opções',
     closing: 'Vamos fazer seu negócio crescer.',
     closingBody: 'Quando você estiver pronto, nós estamos.',
@@ -307,11 +309,17 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
     const featuresLabel = pickArr(service.features, service.featuresPt);
     const comparison = service.type === 'custom' ? service.comparison : undefined;
     const reference = service.reference && parseEstimateWebUrl(service.reference.url) ? service.reference : undefined;
+    const isComparison = (item: EstimateServiceItem) => item.type === 'custom' && Boolean(item.comparison);
+    const options = data.services.filter((item) => !isComparison(item));
+    const optionIndex = data.services.slice(0, serviceIndex).filter((item) => !isComparison(item)).length + 1;
+    const serviceLabel = data.services.some(isComparison)
+      ? t.optionOf(optionIndex, options.length)
+      : t.serviceOf(serviceIndex + 1, data.services.length);
     const wide = comparison || reference;
     const overview = (
       <>
         <p className={cn('text-zinc-400 text-sm uppercase tracking-widest mb-4', !wide && 'md:text-base lg:text-lg')}>
-          {comparison ? t.comparison : t.serviceOf(serviceIndex + 1, data.services.length)}
+          {comparison ? t.comparison : serviceLabel}
         </p>
         {sectionLabel && (
           <p className="text-primary text-xs md:text-sm uppercase tracking-widest font-semibold mb-3">

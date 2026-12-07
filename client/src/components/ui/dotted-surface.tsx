@@ -32,17 +32,17 @@ export function DottedSurface({ className, lookAtY = 0, heightVh = 100, ...props
   const { resolvedTheme } = useTheme();
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<{
-    scene: THREE.Scene;
-    camera: THREE.PerspectiveCamera;
-    renderer: THREE.WebGLRenderer;
-    particles: THREE.Points[];
-    animationId: number;
-    count: number;
-  } | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    } catch {
+      // WebGL is optional for this background. Keep the page usable without it.
+      return;
+    }
 
     const SEPARATION = 150;
     const AMOUNTX = 40;
@@ -67,10 +67,6 @@ export function DottedSurface({ className, lookAtY = 0, heightVh = 100, ...props
     camera.position.set(0, 355, 1220);
     camera.lookAt(0, lookAtY, 0);
 
-    const renderer = new THREE.WebGLRenderer({
-      alpha: true,
-      antialias: true,
-    });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setSize(initialWidth, initialHeight);
     renderer.setClearColor(scene.fog.color, 0);
@@ -109,8 +105,10 @@ export function DottedSurface({ className, lookAtY = 0, heightVh = 100, ...props
 
     let count = 0;
     let animationId = 0;
+    let active = true;
 
     const animate = () => {
+      if (!active) return;
       animationId = requestAnimationFrame(animate);
       const positionAttribute = geometry.attributes.position;
       const arr = positionAttribute.array as Float32Array;
@@ -130,6 +128,7 @@ export function DottedSurface({ className, lookAtY = 0, heightVh = 100, ...props
     };
 
     const resize = () => {
+      if (!active) return;
       const w = containerEl.clientWidth || window.innerWidth;
       const h = containerEl.clientHeight || window.innerHeight;
       camera.aspect = w / h;
@@ -145,35 +144,15 @@ export function DottedSurface({ className, lookAtY = 0, heightVh = 100, ...props
     ro.observe(containerEl);
     animate();
 
-    sceneRef.current = {
-      scene,
-      camera,
-      renderer,
-      particles: [points],
-      animationId,
-      count,
-    };
-
     return () => {
+      active = false;
+      cancelAnimationFrame(animationId);
       window.removeEventListener('resize', resize);
       ro.disconnect();
-      if (sceneRef.current) {
-        cancelAnimationFrame(sceneRef.current.animationId);
-        sceneRef.current.scene.traverse((object) => {
-          if (object instanceof THREE.Points) {
-            object.geometry.dispose();
-            if (Array.isArray(object.material)) {
-              object.material.forEach((m) => m.dispose());
-            } else {
-              object.material.dispose();
-            }
-          }
-        });
-        sceneRef.current.renderer.dispose();
-        if (containerEl && sceneRef.current.renderer.domElement.parentNode === containerEl) {
-          containerEl.removeChild(sceneRef.current.renderer.domElement);
-        }
-      }
+      geometry.dispose();
+      material.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === containerEl) renderer.domElement.remove();
     };
   }, [resolvedTheme, lookAtY]);
 

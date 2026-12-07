@@ -189,6 +189,7 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         await desktop.keyboard.press("ArrowRight");
         const link = screen.getByRole("link", { name: "View website: Northside Workshop" });
         await link.waitFor();
+        assert.equal(await screen.getByText("Option 1 of 2", { exact: true }).isVisible(), true);
         assert.equal(await link.getAttribute("href"), `${baseUrl}/reference-demo`);
         assert.equal(await link.getAttribute("target"), "_blank");
         assert.match(await link.getAttribute("rel") ?? "", /\bnoopener\b.*\bnoreferrer\b/);
@@ -266,6 +267,28 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         await mobile.getByRole("heading", { name: "We help businesses grow smarter." }).waitFor();
         await mobile.getByRole("button", { name: "Go to section 3" }).click();
         await mobileScreen.getByText("$100", { exact: true }).waitFor();
+
+        // A decorative background must not take the proposal down on devices without WebGL.
+        const noGpuContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        await noGpuContext.addInitScript(() => {
+          const probe = { attempted: false };
+          Object.assign(window, { __estimateWebglProbe: probe });
+          const canvas = HTMLCanvasElement.prototype as unknown as { getContext: (...args: unknown[]) => unknown };
+          const getContext = canvas.getContext;
+          canvas.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+            if (["webgl", "webgl2", "experimental-webgl"].includes(String(args[0]))) {
+              probe.attempted = true;
+              return null;
+            }
+            return Reflect.apply(getContext, this, args);
+          };
+        });
+        const noGpu = watchPage(pages, "no-webgl", await noGpuContext.newPage());
+        await noGpu.goto(`${baseUrl}/e/${old.slug}?preview#1`);
+        await noGpu.waitForFunction(() => (window as unknown as { __estimateWebglProbe?: { attempted: boolean } }).__estimateWebglProbe?.attempted);
+        await noGpu.getByRole("heading", { name: "Legacy Workshop", exact: true }).waitFor();
+        await noGpu.getByRole("button", { name: "Go to section 3" }).click();
+        await noGpu.getByTestId("estimate-screen-slide").getByText("$100", { exact: true }).waitFor();
       } catch (error) {
         await fail(error);
       } finally {

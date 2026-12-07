@@ -39,7 +39,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx vite build --mode e2e
+      - run: npx vite build
       - run: npx playwright install --with-deps firefox
       - run: npx tsx --test e2e/estimates.e2e.ts
         env:
