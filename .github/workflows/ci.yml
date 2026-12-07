@@ -28,9 +28,10 @@ permissions:
   contents: read
 
 jobs:
+  # Pin the supported browser-test image; ubuntu-latest now pulls slow Resolute upgrades.
   estimate-diagnostics:
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'estimate-diagnostics')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -54,7 +55,7 @@ jobs:
           retention-days: 3
   check:
     if: github.event_name != 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Disposable database for the *.pg.test.ts suites.
     services:
@@ -123,7 +124,7 @@ jobs:
   estimate-visual-review:
     name: Capture estimate references and visual review
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'visual-evidence'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
