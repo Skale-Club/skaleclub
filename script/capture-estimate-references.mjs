@@ -19,7 +19,7 @@ try {
       // Review every slide with the viewer's native navigation, including cover/intro.
       for (let index = 0; index < 7; index++) {
         await page.waitForFunction(() => {
-          const slide = document.querySelector('[data-testid="estimate-screen-slide"]');
+          const slide = document.querySelector('[data-testid="estimate-screen-slide"] > .estimate-slide');
           if (!slide) return false;
           const style = getComputedStyle(slide);
           return Number(style.opacity) >= 0.999 && Math.abs(new DOMMatrixReadOnly(style.transform).m42) < 0.5;
@@ -74,10 +74,11 @@ try {
       await page.waitForTimeout(1500);
       // Close the site's promotion through its own control before capturing the website.
       if (new URL(reference.url).hostname === 'vitacellmedicalspa.com') {
-        const close = page.getByRole('button', { name: /^(Close|Fechar|Cerrar)$/ }).first();
+        const close = page.locator('button[aria-label="Close"].absolute.top-2.right-2').first();
         if (await close.isVisible()) {
+          const button = await close.elementHandle();
           await close.click();
-          await close.waitFor({ state: 'hidden' });
+          await button?.waitForElementState('hidden');
         }
         if (await page.getByText('Claim Your 30% Off', { exact: true }).isVisible()) throw new Error('Promotion obscures the reference image.');
       }

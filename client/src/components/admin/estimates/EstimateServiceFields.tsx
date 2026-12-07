@@ -106,7 +106,7 @@ export function EstimateComparisonFields({ value, onChange }: {
             {options.map((option) => (
               <label key={option} className="min-w-0 space-y-1 text-xs font-medium">
                 <span>Row {index + 1} option {option + 1} details</span>
-                <Textarea rows={2} value={row.values[option]} maxLength={220} onChange={(e) => updateRow(index, { values: replaceOption(row.values, option, e.target.value) })} />
+                <Textarea aria-label={`Row ${index + 1} option ${option + 1} details`} rows={2} value={row.values[option]} maxLength={220} onChange={(e) => updateRow(index, { values: replaceOption(row.values, option, e.target.value) })} />
               </label>
             ))}
           </div>
@@ -117,7 +117,7 @@ export function EstimateComparisonFields({ value, onChange }: {
               {options.map((option) => (
                 <label key={option} className="min-w-0 space-y-1">
                   <span>Row {index + 1} option {option + 1} details (PT)</span>
-                  <Textarea rows={2} value={row.valuesPt?.[option] ?? ''} maxLength={220} onChange={(e) => {
+                  <Textarea aria-label={`Row ${index + 1} option ${option + 1} details (PT)`} rows={2} value={row.valuesPt?.[option] ?? ''} maxLength={220} onChange={(e) => {
                     const values = replaceOption(row.valuesPt ?? ['', ''], option, e.target.value);
                     updateRow(index, { valuesPt: values.some(Boolean) ? values : undefined });
                   }} />
