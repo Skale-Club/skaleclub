@@ -20,6 +20,29 @@ export class DeckLockedError extends Error {
   }
 }
 
+/**
+ * Key-order-independent form for comparing legacy content: jsonb returns keys
+ * in its own order and zod parses emit schema order, so the same services
+ * must compare equal. Missing, undefined, null and empty-array object fields
+ * (schema defaults such as features: []) are treated alike: none shows on a slide.
+ */
+export function canonicalContent(value: unknown): string {
+  const normalize = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(normalize);
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(v as Record<string, unknown>).sort()) {
+        const item = (v as Record<string, unknown>)[key];
+        if (item === undefined || item === null || (Array.isArray(item) && item.length === 0)) continue;
+        out[key] = normalize(item);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(normalize(value ?? null));
+}
+
 /** Throws DeckLockedError when `next` changes legacy content of a document that has a deck. */
 export async function assertLegacyContentEditable(
   documentType: DeckDocumentType,
@@ -28,7 +51,7 @@ export async function assertLegacyContentEditable(
   next: unknown,
 ): Promise<void> {
   if (next === undefined) return;
-  if (JSON.stringify(current ?? null) === JSON.stringify(next)) return;
+  if (canonicalContent(current) === canonicalContent(next)) return;
   let hasDeck = false;
   try {
     hasDeck = Boolean(await getDeck(documentType, documentId));

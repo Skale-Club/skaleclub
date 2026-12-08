@@ -159,7 +159,7 @@ function getImageOnce(url: URL): Promise<ImageResponse> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (fn: () => void) => { if (!settled) { settled = true; clearTimeout(timer); fn(); } };
-    const req = httpsRequest(url, { method: "GET", lookup: guardedLookup, headers: { accept: "image/*" } }, (res) => {
+    const req = httpsRequest(url, { method: "GET", lookup: guardedLookup, headers: { accept: "image/*", "user-agent": "SkaleClub-ImageImport/1.0" } }, (res) => {
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400) {
         res.resume();
