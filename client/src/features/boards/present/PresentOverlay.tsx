@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Panel, useReactFlow, useStoreApi as useFlowStoreApi } from '@xyflow/react';
+import { Panel, useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { buildPresentSteps, type PresentStep } from '@shared/boards/present';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -21,7 +21,7 @@ export function PresentOverlay({ active, onExit }: PresentOverlayProps) {
   const { t } = useTranslation();
   const store = useBoardStoreApi();
   const reactFlow = useReactFlow();
-  const flowStore = useFlowStoreApi();
+  const { viewportStore } = useReactFlowStoreApi();
   const [steps, setSteps] = useState<PresentStep[]>([]);
   const [index, setIndex] = useState(0);
   const exitRef = useRef(onExit);
@@ -52,9 +52,9 @@ export function PresentOverlay({ active, onExit }: PresentOverlayProps) {
     (duration: number) => {
       if (!step) return;
       store.getState().setPresentFocus(step.focusIds);
-      frameBox(reactFlow, flowStore.getState(), step.box, { padding: step.kind === 'frame' ? 0.06 : 0.14, maxZoom: 2, duration });
+      frameBox(reactFlow, viewportStore.getState(), step.box, { padding: step.kind === 'frame' ? 0.06 : 0.14, maxZoom: 2, duration });
     },
-    [flowStore, reactFlow, step, store],
+    [reactFlow, step, store, viewportStore],
   );
 
   // A new slide: animate there. (Waits a frame so the chrome has left and the canvas has its final size.)

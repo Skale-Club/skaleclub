@@ -1,5 +1,6 @@
 import { getViewportForBounds } from '@xyflow/react';
 import type { Box } from '@shared/boards/canvasOps';
+import { viewportPadding } from '../engine/viewportPadding';
 
 const THUMBNAIL_WIDTH = 640;
 const THUMBNAIL_HEIGHT = 360;
@@ -49,7 +50,7 @@ export async function createBoardThumbnail({ viewportEl, bounds, background }: T
   const { toCanvas } = await import('html-to-image');
   const fontCss = await getBoardFontCss(viewportEl);
   if (!Number.isFinite(bounds.w) || bounds.w <= 0 || bounds.h <= 0) return null;
-  const viewport = getViewportForBounds({ x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h }, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, 0.05, 1, PADDING);
+  const viewport = getViewportForBounds({ x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h }, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, 0.05, 1, viewportPadding(PADDING));
   const canvas = await toCanvas(viewportEl, {
     width: THUMBNAIL_WIDTH,
     height: THUMBNAIL_HEIGHT,
