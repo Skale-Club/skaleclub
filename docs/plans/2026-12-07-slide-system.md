@@ -30,7 +30,7 @@ Done means all of these are true:
 ## 3. Design decisions
 
 1. **Shared model and renderer, separate tables.** `estimates` and `presentations` stay separate, so URLs, views, live sharing and contracts are unchanged. Both store `slides` in one shared schema and render with one shared component.
-2. **Slide = preset + blocks.** Each slide has a `kind`:
+2. **Slide = preset + header + blocks.** (As built in phase 2: kicker, title and subtitle are slide fields, not blocks; a `service` kind covers priced items of estimates without alternatives; a `video` block covers background video.) Each slide has a `kind`:
    - kinds: cover, option, info, comparison, terms, media, quote, stats, closing.
    - The kind picks a tested layout preset.
    - Blocks fill the preset's slots, so slides stay consistent and nobody designs freely.

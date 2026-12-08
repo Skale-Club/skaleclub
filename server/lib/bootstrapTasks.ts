@@ -3,6 +3,7 @@ import { db } from "../db.js";
 import { bootstrapTasksEnabled } from "./runtimeFlags.js";
 import { bootstrapTasks } from "#shared/schema.js";
 import { ensureWhiteboardsTable } from "./whiteboardsTable.js";
+import { ensureDeckTables } from "../decks/table.js";
 import { applyContentFixes, assignServiceCategories, ensure3dPrintingService, refreshProductCatalogArtwork, refreshServiceImages, syncProductArtwork, type TaskResult } from "./contentFixes.js";
 
 /**
@@ -36,6 +37,7 @@ const TASKS: Task[] = [
   { name: "whiteboards-table-2026-10", description: "Whiteboards table for /admin/whiteboards and the public /w/:slug pages", run: ensureWhiteboardsTable },
   // Same idempotent DDL, re-run once for the version column (the task above is done in prod).
   { name: "whiteboards-version-2026-10", description: "Whiteboards version column, for detecting saves from another tab", run: ensureWhiteboardsTable },
+  { name: "slide-decks-tables-2026-12", description: "deck_documents and deck_revisions tables for the shared slide system (additive)", run: ensureDeckTables },
 ];
 
 let tableReady: Promise<void> | null = null;

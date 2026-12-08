@@ -20,3 +20,4 @@ export * from "./schema/boards.js";
 export * from "./schema/contracts.js";
 export * from "./schema/liveSharing.js";
 export * from "./schema/downloads.js";
+export * from "./schema/decks.js";
