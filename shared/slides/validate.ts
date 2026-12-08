@@ -270,14 +270,14 @@ export function validateDeck(input: unknown, options: { requirePt?: boolean } = 
   });
 
   // Deck-level: option slides should match the comparison columns.
-  const options = slidesOfKind(deck, "option");
+  const optionSlideList = slidesOfKind(deck, "option");
   const comparisonSlide = deck.slides.find((slide) => slide.kind === "comparison" && !slide.hidden);
   const table = comparisonSlide?.blocks.find((block) => block.type === "comparison");
-  if (table && table.type === "comparison" && options.length > 0 && options.length !== table.columns.length) {
+  if (table && table.type === "comparison" && optionSlideList.length > 0 && optionSlideList.length !== table.columns.length) {
     issues.push({
       severity: "warning",
       code: "option_count",
-      message: `${options.length} option slides but the comparison has ${table.columns.length} columns`,
+      message: `${optionSlideList.length} option slides but the comparison has ${table.columns.length} columns`,
       slideId: comparisonSlide?.id,
       slideIndex: comparisonSlide ? deck.slides.indexOf(comparisonSlide) : undefined,
     });
