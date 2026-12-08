@@ -10,11 +10,13 @@ import {
   SelectionMode,
   useNodesInitialized,
   useReactFlow,
-  useStoreApi as useFlowStoreApi,
+  useReactFlowStoreApi,
   type Edge,
   type FinalConnectionState,
   type Node,
   type NodeChange,
+  type OnEdgesChange,
+  type OnNodesChange,
   type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -124,7 +126,7 @@ function CanvasInner({ readOnly = false, dark: darkOverride, snapToGrid: snapOve
   const storeSnap = useBoardStore((s) => s.snapToGrid);
   const snapToGrid = snapOverride ?? storeSnap;
   const reactFlow = useReactFlow();
-  const flowStore = useFlowStoreApi();
+  const { viewportStore } = useReactFlowStoreApi();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadImage = useImageUpload();
@@ -199,13 +201,13 @@ function CanvasInner({ readOnly = false, dark: darkOverride, snapToGrid: snapOve
     (opts?: { duration?: number }) => {
       const bounds = boardContentBounds(storeApi.getState().document, { sizes: measuredSizes() });
       if (!bounds) return;
-      frameBox(reactFlow, flowStore.getState(), bounds, {
+      frameBox(reactFlow, viewportStore.getState(), bounds, {
         padding: FIT_VIEW_OPTIONS.padding,
         maxZoom: FIT_VIEW_OPTIONS.maxZoom,
         duration: opts?.duration ?? FIT_VIEW_OPTIONS.duration,
       });
     },
-    [flowStore, measuredSizes, reactFlow, storeApi],
+    [measuredSizes, reactFlow, storeApi, viewportStore],
   );
 
   const renderImage = useCallback(
@@ -500,8 +502,10 @@ function CanvasInner({ readOnly = false, dark: darkOverride, snapToGrid: snapOve
   // Dragging: alignment guides (snap to other nodes' edges and centres) and
   // frame membership on drop.
 
-  const handleNodesChange = useCallback(
-    (changes: NodeChange[]) => {
+  const handleNodesChange = useCallback<OnNodesChange>(
+    (changeset) => {
+      // Keep the board's document and undo handling as the source of truth.
+      let changes = Array.from(changeset);
       if (!readOnly) {
         const drags = changes.filter((c): c is Extract<NodeChange, { type: 'position' }> => c.type === 'position' && !!c.dragging && !!c.position);
         const state = storeApi.getState();
@@ -545,6 +549,10 @@ function CanvasInner({ readOnly = false, dark: darkOverride, snapToGrid: snapOve
       updateNodes(changes);
     },
     [mind.hidden, reactFlow, readOnly, snapOverride, storeApi, updateNodes],
+  );
+  const handleEdgesChange = useCallback<OnEdgesChange>(
+    (changeset) => updateEdges(Array.from(changeset)),
+    [updateEdges],
   );
 
   const handleNodeDragStop = useCallback(
@@ -803,7 +811,7 @@ function CanvasInner({ readOnly = false, dark: darkOverride, snapToGrid: snapOve
         nodeTypes={boardNodeTypes}
         edgeTypes={boardEdgeTypes}
         onNodesChange={handleNodesChange}
-        onEdgesChange={updateEdges}
+        onEdgesChange={handleEdgesChange}
         onMove={handleMove}
         onMoveEnd={handleMoveEnd}
         onPaneClick={handlePaneClick}

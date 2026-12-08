@@ -1,4 +1,4 @@
-import { getViewportForBounds, type ReactFlowInstance, type ReactFlowState } from '@xyflow/react';
+import { getViewportForBounds, type ReactFlowInstance, type ViewportStore } from '@xyflow/react';
 import type { Box } from '@shared/boards/canvasOps';
 import { MAX_ZOOM, MIN_ZOOM } from '../ui/ZoomBar';
 
@@ -9,7 +9,7 @@ import { MAX_ZOOM, MIN_ZOOM } from '../ui/ZoomBar';
  */
 export function frameBox(
   reactFlow: Pick<ReactFlowInstance, 'setViewport'>,
-  pane: Pick<ReactFlowState, 'width' | 'height'>,
+  pane: Pick<ViewportStore, 'width' | 'height'>,
   box: Box,
   opts: { padding: number; maxZoom: number; duration: number },
 ) {

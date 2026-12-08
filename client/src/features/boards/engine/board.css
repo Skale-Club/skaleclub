@@ -119,7 +119,7 @@
   filter: drop-shadow(0 0 2px rgba(81, 115, 214, 0.35));
 }
 
-.board-surface.board-tool-mind .react-flow__pane {
+.board-surface.board-tool-mind .react-flow__pane::before {
   cursor: crosshair;
 }
 
