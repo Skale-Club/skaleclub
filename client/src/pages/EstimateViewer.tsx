@@ -14,7 +14,9 @@ import { usePageSeo } from '@/hooks/use-seo';
 import { GradientBackground } from '@/components/ui/gradient-background-4';
 import { NotFoundState } from '@/components/NotFoundState';
 import { EstimateComparisonTable, EstimateLinkText, EstimateReferenceCard } from '@/components/estimates/EstimateServiceSlide';
+import { DeckSlide } from '@/components/slides/DeckSlide';
 import type { CompanySettings, EstimateServiceItem } from '@shared/schema';
+import type { Deck, Slide } from '@shared/slides/schema';
 import { brandPageTitle } from '@shared/seoTitle';
 import { parseEstimateWebUrl } from '@shared/estimate-web-url';
 
@@ -28,6 +30,9 @@ export interface PublicEstimate {
   services: EstimateServiceItem[];
   createdAt: string | null;
   hasAccessCode: boolean;
+  /** Present when the estimate uses the slide-deck renderer (or `?slides=1` preview). */
+  deck?: Deck;
+  renderer?: 'slides';
 }
 
 // Returned by GET /api/estimates/slug/:slug when the estimate has an access
@@ -49,6 +54,18 @@ type EstimateSlugResponse = PublicEstimate | GatedEstimateMeta;
 // public estimate, so it's used as the runtime type guard below.
 function hasFullEstimateData(d: EstimateSlugResponse): d is PublicEstimate {
   return "services" in d;
+}
+
+// `?slides=1` asks the server for the deck model so it can be previewed before
+// an estimate is switched to the new viewer.
+function slidesPreviewQuery(): string {
+  return new URLSearchParams(window.location.search).get('slides') === '1' ? '?slides=1' : '';
+}
+
+/** Deck slides the viewer shows (hidden ones are skipped). */
+function visibleDeckSlides(content: PublicEstimate | undefined): Slide[] | null {
+  if (!content || content.renderer !== 'slides' || !content.deck) return null;
+  return content.deck.slides.filter((slide) => !slide.hidden);
 }
 
 function LoadingScreen() {
@@ -113,7 +130,7 @@ function AccessCodeGate({
 
   const { mutate: verify, isPending } = useMutation({
     mutationFn: async () => {
-      const res = await fetch(`/api/estimates/slug/${encodeURIComponent(slug)}/verify-code`, {
+      const res = await fetch(`/api/estimates/slug/${encodeURIComponent(slug)}/verify-code${slidesPreviewQuery()}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code }),
@@ -223,6 +240,23 @@ const i18n = {
     closingBody: 'Quando você estiver pronto, nós estamos.',
   },
 };
+
+/** Top label for a deck slide: "Option n of N", "Service n of N" or the comparison label. */
+function deckSlideLabel(slides: Slide[], index: number, t: typeof i18n.en): string | null {
+  const slide = slides[index];
+  if (!slide) return null;
+  if (slide.kind === 'comparison') return t.comparison;
+  if (slide.kind === 'option' || slide.kind === 'service') {
+    const same = slides.filter((candidate) => candidate.kind === slide.kind);
+    const n = same.indexOf(slide) + 1;
+    return slide.kind === 'option' ? t.optionOf(n, same.length) : t.serviceOf(n, same.length);
+  }
+  return null;
+}
+
+// A wheel or swipe that reaches the end of a tall slide must not change the
+// slide while the reader is still scrolling (momentum): wait for a pause.
+const SCROLL_PAUSE_MS = 700;
 
 export function SectionContent({ index, data, lang, siteSettings }: { index: number; data: PublicEstimate; lang: 'en' | 'pt-BR'; siteSettings?: Pick<CompanySettings, 'companyName' | 'logoAvatarFull' | 'logoDark' | 'logoMain' | 'logoAvatarMark' | 'logoIcon'> | null }) {
   const t = lang === 'pt-BR' ? i18n.pt : i18n.en;
@@ -419,9 +453,24 @@ export default function EstimateViewer() {
   const { slug } = useParams<{ slug: string }>();
   const hasTrackedView = useRef(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollAtRef = useRef(0);
+  const scrollCleanupRef = useRef<(() => void) | null>(null);
+  // The scroll container element changes with every slide, so the scroll
+  // listener is attached through the ref callback.
+  const setScrollContainer = useCallback((el: HTMLDivElement | null) => {
+    scrollCleanupRef.current?.();
+    scrollCleanupRef.current = null;
+    scrollContainerRef.current = el;
+    lastScrollAtRef.current = 0;
+    if (el) {
+      const onScroll = () => { lastScrollAtRef.current = Date.now(); };
+      el.addEventListener('scroll', onScroll, { passive: true });
+      scrollCleanupRef.current = () => el.removeEventListener('scroll', onScroll);
+    }
+  }, []);
 
   const { data, isLoading } = useQuery<EstimateSlugResponse>({
-    queryKey: [`/api/estimates/slug/${slug}`],
+    queryKey: [`/api/estimates/slug/${slug}${slidesPreviewQuery()}`],
     enabled: !!slug,
     retry: false,
   });
@@ -487,7 +536,8 @@ export default function EstimateViewer() {
     }
   }, [data, isUnlocked]);
 
-  const total = content ? 2 + content.services.length + 1 : 0;
+  const deckSlides = visibleDeckSlides(content);
+  const total = content ? (deckSlides ? deckSlides.length : 2 + content.services.length + 1) : 0;
 
   useEffect(() => {
     if (!data) return;
@@ -564,6 +614,15 @@ export default function EstimateViewer() {
         const canScrollDown = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
         if ((e.deltaY < 0 && canScrollUp) || (e.deltaY > 0 && canScrollDown)) return;
       }
+      // At the boundary: the scroll that got here (and its momentum) must not
+      // turn the page. Only change slide after the container has been still.
+      if (Date.now() - lastScrollAtRef.current < SCROLL_PAUSE_MS) {
+        e.preventDefault();
+        // Trackpad momentum keeps sending wheel events after the content stops
+        // moving; treat them as scrolling so only a fresh gesture turns the page.
+        lastScrollAtRef.current = Date.now();
+        return;
+      }
       e.preventDefault();
       if (wheelLocked.current) return;
       wheelLocked.current = true;
@@ -577,13 +636,20 @@ export default function EstimateViewer() {
 
   // Touch swipe — both axes navigate. Horizontal: left=next, right=prev.
   // Vertical: up=next, down=prev. Matches the wheel scroll direction.
-  const touchStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; t: number; atTop: boolean; atBottom: boolean } | null>(null);
   useEffect(() => {
     function onTouchStart(e: TouchEvent) {
       if (e.target instanceof Element && e.target.closest('a[href]')) return;
       const t = e.touches[0];
       if (!t) return;
-      touchStartRef.current = { x: t.clientX, y: t.clientY, t: Date.now() };
+      const el = scrollContainerRef.current;
+      touchStartRef.current = {
+        x: t.clientX,
+        y: t.clientY,
+        t: Date.now(),
+        atTop: !el || el.scrollTop <= 1,
+        atBottom: !el || el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
+      };
     }
     function onTouchEnd(e: TouchEvent) {
       const start = touchStartRef.current;
@@ -609,8 +675,11 @@ export default function EstimateViewer() {
         const el = scrollContainerRef.current;
         const atTop = !el || el.scrollTop <= 1;
         const atBottom = !el || el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-        if (dy > 0 && atTop) prev();          // swipe down at top → prev
-        else if (dy < 0 && atBottom) next();  // swipe up at bottom → next
+        // Only navigate when the slide was already at that edge when the touch
+        // began and nothing scrolled in the last 700 ms (no momentum in flight).
+        const still = Date.now() - lastScrollAtRef.current >= SCROLL_PAUSE_MS;
+        if (dy > 0 && atTop && start.atTop && still) prev();          // swipe down at top → prev
+        else if (dy < 0 && atBottom && start.atBottom && still) next();  // swipe up at bottom → next
         // else: native scroll already moved the content; do not nav
       }
     }
@@ -764,11 +833,22 @@ export default function EstimateViewer() {
             className="relative z-10 w-full h-full estimate-slide"
           >
             <div
-              ref={scrollContainerRef}
+              ref={setScrollContainer}
               className="h-full w-full overflow-y-auto overscroll-contain estimate-slide"
             >
-              <div className="min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-24 md:pb-20">
-                <SectionContent index={activeIndex} data={content} lang={lang} siteSettings={siteSettings} />
+              <div className="min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-32 md:pb-20">
+                {deckSlides ? (
+                  deckSlides[activeIndex] && (
+                    <DeckSlide
+                      slide={deckSlides[activeIndex]}
+                      lang={lang}
+                      label={deckSlideLabel(deckSlides, activeIndex, lang === 'pt-BR' ? i18n.pt : i18n.en)}
+                      siteSettings={siteSettings}
+                    />
+                  )
+                ) : (
+                  <SectionContent index={activeIndex} data={content} lang={lang} siteSettings={siteSettings} />
+                )}
               </div>
             </div>
           </motion.div>
@@ -777,7 +857,16 @@ export default function EstimateViewer() {
       <div className="estimate-print-deck" data-testid="estimate-print-deck">
         {Array.from({ length: total }, (_, index) => (
           <section key={index} className="estimate-print-page">
-            <SectionContent index={index} data={content} lang={lang} siteSettings={siteSettings} />
+            {deckSlides ? (
+              <DeckSlide
+                slide={deckSlides[index]}
+                lang={lang}
+                label={deckSlideLabel(deckSlides, index, lang === 'pt-BR' ? i18n.pt : i18n.en)}
+                siteSettings={siteSettings}
+              />
+            ) : (
+              <SectionContent index={index} data={content} lang={lang} siteSettings={siteSettings} />
+            )}
           </section>
         ))}
       </div>

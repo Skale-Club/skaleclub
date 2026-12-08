@@ -8,6 +8,7 @@ import { requireAdmin, sendError } from "./_shared.js";
 import { rateLimit, rateLimitMiddleware, normalizeIpKey } from "../lib/rateLimit.js";
 import { randomSlugSuffix } from "../lib/slug.js";
 import { z } from "zod";
+import { getDeck } from "../decks/store.js";
 
 const thumbnailSchema = z.object({
   thumbnailUrl: z.string().startsWith("data:image/webp;base64,").max(1_000_000),
@@ -72,6 +73,26 @@ function toPublicEstimate(estimate: any) {
   return { ...publicEstimate, hasAccessCode: Boolean(accessCode) };
 }
 
+// Shared slide deck (slide system). Sent only when the estimate was switched to
+// the new viewer (renderer = 'slides'), or when the page asks for a preview of
+// its deck with ?slides=1. Any failure (table not created yet) falls back to
+// the legacy viewer instead of breaking the page.
+async function withDeck(publicEstimate: Record<string, unknown>, estimateId: number, preview: boolean) {
+  try {
+    const stored = await getDeck("estimate", String(estimateId));
+    if (stored && (stored.renderer === "slides" || preview)) {
+      return { ...publicEstimate, deck: stored.deck, renderer: "slides" as const };
+    }
+  } catch (err) {
+    console.warn("[estimates] deck lookup failed, using the legacy viewer:", err instanceof Error ? err.message : err);
+  }
+  return publicEstimate;
+}
+
+function wantsDeckPreview(req: { query: Record<string, unknown> }): boolean {
+  return req.query.slides === "1";
+}
+
 // `req.ip` only. Reading the leftmost X-Forwarded-For entry let a caller pick
 // their own rate-limit key, which mattered most right here: the access-code
 // check below allows 10 guesses per 5 minutes, and a spoofable key turned that
@@ -115,7 +136,7 @@ export function registerEstimatesRoutes(app: Express) {
         });
       }
       // No gate set - full public estimate, minus access_code/thumbnail fields.
-      res.json(toPublicEstimate(estimate));
+      res.json(await withDeck(toPublicEstimate(estimate), estimate.id, wantsDeckPreview(req)));
     } catch (err) {
       console.error("[estimates] GET /api/estimates/slug/:slug failed:", err);
       res.status(500).json({ message: "Failed to load estimate" });
@@ -146,13 +167,13 @@ export function registerEstimatesRoutes(app: Express) {
       if (!estimate) return res.status(404).json({ message: "Estimate not found" });
       // No gate set: the slug route is the only way in, same shape as the
       // public slug endpoint.
-      if (!estimate.accessCode) return res.json({ success: true, ...toPublicEstimate(estimate) });
+      if (!estimate.accessCode) return res.json({ success: true, ...(await withDeck(toPublicEstimate(estimate), estimate.id, wantsDeckPreview(req))) });
       // Constant-time comparison (NOT bcrypt: codes must be readable for GHL automation)
       const provided = typeof code === "string" ? code : "";
       if (!isValidAccessCode(estimate.accessCode, provided)) {
         return res.status(401).json({ message: "Incorrect code" });
       }
-      res.json({ success: true, ...toPublicEstimate(estimate) });
+      res.json({ success: true, ...(await withDeck(toPublicEstimate(estimate), estimate.id, wantsDeckPreview(req))) });
     } catch (err) {
       console.error("[estimates] POST /api/estimates/slug/:slug/verify-code failed:", err);
       res.status(500).json({ message: "Failed to verify access code" });

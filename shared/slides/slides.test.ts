@@ -6,6 +6,7 @@ import { estimateToDeck, presentationToDeck, ESTIMATE_LIBRARY_IDS } from "./conv
 import { parseInline, plainInline } from "./inline.js";
 import { deckSchema, parseSlideLink, slidesOfKind, localize, type Deck } from "./schema.js";
 import { validateDeck } from "./validate.js";
+import * as ops from "./ops.js";
 
 // Synthetic two-option estimate shaped like a real one (no client data).
 const services: EstimateServiceItem[] = [
@@ -195,4 +196,46 @@ test("validation reports schema errors with paths instead of throwing", () => {
 test("duplicate slide and block ids are rejected", () => {
   assert.equal(deckSchema.safeParse({ version: 1, slides: [{ id: "a", kind: "info", blocks: [] }, { id: "a", kind: "info", blocks: [] }] }).success, false);
   assert.equal(deckSchema.safeParse({ version: 1, slides: [{ id: "a", kind: "info", blocks: [{ id: "b", type: "text", text: { en: "x" } }, { id: "b", type: "text", text: { en: "y" } }] }] }).success, false);
+});
+
+test("granular ops add, patch, move, duplicate and remove without mutating the input", () => {
+  const start: Deck = {
+    version: 1,
+    slides: [
+      { id: "cover", kind: "cover", title: { en: "Acme" }, blocks: [] },
+      {
+        id: "info", kind: "info", title: { en: "How it works" }, subtitle: { en: "Steps" },
+        blocks: [
+          { id: "t1", type: "text", text: { en: "First" } },
+          { id: "t2", type: "text", text: { en: "Second" } },
+        ],
+      },
+    ],
+  };
+  const frozen = JSON.stringify(start);
+
+  const added = ops.addSlide(start, { kind: "closing", title: { en: "Thanks" } }, 1);
+  assert.deepEqual(added.slides.map((s) => s.id), ["cover", "closing", "info"]);
+
+  const patched = ops.updateSlide(added, "info", { subtitle: null, title: { en: "Steps", pt: "Etapas" } });
+  assert.equal(patched.slides[2].subtitle, undefined);
+  assert.deepEqual(patched.slides[2].title, { en: "Steps", pt: "Etapas" });
+  assert.throws(() => ops.updateSlide(added, "info", { id: "x" } as never), ops.DeckOpError);
+
+  const moved = ops.moveBlock(patched, "info", "t2", 0);
+  assert.deepEqual(moved.slides[2].blocks.map((b) => b.id), ["t2", "t1"]);
+  assert.throws(() => ops.updateBlock(moved, "info", "t1", { type: "bullets" }), ops.DeckOpError);
+
+  const copied = ops.duplicateSlide(moved, "info");
+  const copy = copied.slides[3];
+  assert.equal(copy.id, "info-copy");
+  assert.equal(new Set(copy.blocks.map((b) => b.id)).size, 2);
+  assert.ok(copy.blocks.every((b) => !["t1", "t2"].includes(b.id)));
+  assert.doesNotThrow(() => deckSchema.parse(copied));
+
+  const removed = ops.removeBlock(ops.removeSlide(copied, "closing"), "info", "t1");
+  assert.deepEqual(removed.slides.map((s) => s.id), ["cover", "info", "info-copy"]);
+  assert.deepEqual(removed.slides[1].blocks.map((b) => b.id), ["t2"]);
+  assert.throws(() => ops.addBlock(removed, "info", { type: "image", src: "javascript:alert(1)", alt: { en: "x" } }));
+  assert.equal(JSON.stringify(start), frozen);
 });
