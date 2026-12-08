@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import { useBoardHistory, useBoardStore } from '../store/boardStore';
+import { viewportPadding } from '../engine/viewportPadding';
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
@@ -84,7 +85,7 @@ export function ZoomBar({ showHistory = true, className, onShowShortcuts }: { sh
       <BarButton label={t('Zoom in')} onClick={() => void zoomIn({ duration: 150 })} disabled={zoom >= MAX_ZOOM - 0.001} testId="board-zoom-in">
         <Plus className="h-4 w-4" />
       </BarButton>
-      <BarButton label={t('Fit to screen')} onClick={() => (canvasApi ? canvasApi.fitContent() : void fitView(FIT_VIEW_OPTIONS))} testId="board-zoom-fit">
+      <BarButton label={t('Fit to screen')} onClick={() => (canvasApi ? canvasApi.fitContent() : void fitView({ ...FIT_VIEW_OPTIONS, padding: viewportPadding(FIT_VIEW_OPTIONS.padding) }))} testId="board-zoom-fit">
         <Maximize className="h-4 w-4" />
       </BarButton>
       {onShowShortcuts && (

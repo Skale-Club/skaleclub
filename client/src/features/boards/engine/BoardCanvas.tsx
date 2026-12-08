@@ -489,6 +489,7 @@ function CanvasInner({ readOnly = false, dark: darkOverride, snapToGrid: snapOve
       if (!from) return;
       let to = state.toNode?.id ?? null;
       if (!to) {
+        // DOM hit testing uses the release event's client coordinates.
         const p = pointOf(event);
         const el = p ? window.document.elementFromPoint(p.clientX, p.clientY)?.closest('.react-flow__node') : null;
         to = el?.getAttribute('data-id') ?? null;
@@ -827,7 +828,8 @@ function CanvasInner({ readOnly = false, dark: darkOverride, snapToGrid: snapOve
         onConnectEnd={handleConnectEnd}
         // Arrow keys navigate the mind map / nudge instead of React Flow's own moves.
         disableKeyboardA11y
-        colorMode={dark ? 'dark' : 'light'}
+        forceColorMode={dark ? 'dark' : 'light'}
+        elevateEdgesOnSelect={false}
         defaultViewport={initialViewport ?? undefined}
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
