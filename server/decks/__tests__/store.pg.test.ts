@@ -79,6 +79,19 @@ describe(
       assert.equal(history[0].source, "restore");
     });
 
+    it("locks legacy content edits once a document has a deck", async () => {
+      const { assertLegacyContentEditable, DeckLockedError } = await import("../lock.js");
+      const services = [{ title: "A" }];
+      // Same content (e.g. the admin dialog resaving the client name) passes.
+      await assertLegacyContentEditable("estimate", "1", services, [{ title: "A" }]);
+      await assertLegacyContentEditable("estimate", "1", services, undefined);
+      // Key order and null-vs-missing fields are not content changes.
+      await assertLegacyContentEditable("estimate", "1", [{ title: "A", price: "$1", note: null }], [{ price: "$1", title: "A", features: [] }]);
+      await assert.rejects(assertLegacyContentEditable("estimate", "1", services, [{ title: "B" }]), DeckLockedError);
+      // Documents without a deck stay editable.
+      await assertLegacyContentEditable("estimate", "999", services, [{ title: "B" }]);
+    });
+
     it("switches the renderer per document without a new revision", async () => {
       const switched = await store.setDeckRenderer("estimate", "1", "slides");
       assert.equal(switched.renderer, "slides");

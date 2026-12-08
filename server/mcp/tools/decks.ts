@@ -1,6 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { lookup as lookupCallback, type LookupAddress } from "node:dns";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { storage } from "../../storage.js";
@@ -134,24 +136,67 @@ async function assertPublicHttps(raw: string): Promise<URL> {
   return url;
 }
 
+// The connection itself resolves through this lookup, so a host that answers
+// the first check with a public address and the connect with a private one
+// (DNS rebinding) is still refused.
+const guardedLookup: LookupFunction = (hostname, options, callback) => {
+  lookupCallback(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) return callback(err, "", 0);
+    const list = addresses as LookupAddress[];
+    if (!list.length || list.some((a) => isPrivateAddress(a.address))) {
+      return callback(new ToolError("The image host resolves to a private address") as NodeJS.ErrnoException, "", 0);
+    }
+    if (options.all) return callback(null, list);
+    return callback(null, list[0].address, list[0].family);
+  });
+};
+
+type ImageResponse =
+  | { kind: "redirect"; status: number; location: string | null }
+  | { kind: "image"; bytes: Buffer; contentType: string };
+
+function getImageOnce(url: URL): Promise<ImageResponse> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => { if (!settled) { settled = true; clearTimeout(timer); fn(); } };
+    const req = httpsRequest(url, { method: "GET", lookup: guardedLookup, headers: { accept: "image/*", "user-agent": "SkaleClub-ImageImport/1.0" } }, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400) {
+        res.resume();
+        const location = res.headers.location ?? null;
+        return finish(() => resolve({ kind: "redirect", status, location }));
+      }
+      const fail = (message: string) => { res.destroy(); finish(() => reject(new ToolError(message))); };
+      if (status < 200 || status >= 300) return fail(`Image fetch failed with status ${status}`);
+      const contentType = (res.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+      if (!IMAGE_TYPES[contentType]) return fail(`Not an allowed image type: ${contentType || "unknown"}`);
+      if (Number(res.headers["content-length"] ?? 0) > MAX_IMAGE_BYTES) return fail("Image is larger than 8 MB");
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > MAX_IMAGE_BYTES) return fail("Image is larger than 8 MB");
+        chunks.push(chunk);
+      });
+      res.on("end", () => finish(() => resolve({ kind: "image", bytes: Buffer.concat(chunks), contentType })));
+      res.on("error", (err) => finish(() => reject(err)));
+    });
+    const timer = setTimeout(() => { req.destroy(); finish(() => reject(new ToolError("Image fetch timed out"))); }, 15_000);
+    req.on("error", (err) => finish(() => reject(err instanceof ToolError ? err : new ToolError(`Image fetch failed: ${err.message}`))));
+    req.end();
+  });
+}
+
 async function fetchImage(raw: string): Promise<{ bytes: Buffer; contentType: string }> {
   let url = await assertPublicHttps(raw);
   for (let hop = 0; hop < 4; hop += 1) {
-    const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(15_000) });
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location) throw new ToolError(`Redirect without location (${res.status})`);
-      url = await assertPublicHttps(new URL(location, url).href);
+    const res = await getImageOnce(url);
+    if (res.kind === "redirect") {
+      if (!res.location) throw new ToolError(`Redirect without location (${res.status})`);
+      url = await assertPublicHttps(new URL(res.location, url).href);
       continue;
     }
-    if (!res.ok) throw new ToolError(`Image fetch failed with status ${res.status}`);
-    const contentType = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-    if (!IMAGE_TYPES[contentType]) throw new ToolError(`Not an allowed image type: ${contentType || "unknown"}`);
-    const declared = Number(res.headers.get("content-length") ?? 0);
-    if (declared > MAX_IMAGE_BYTES) throw new ToolError("Image is larger than 8 MB");
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length > MAX_IMAGE_BYTES) throw new ToolError("Image is larger than 8 MB");
-    return { bytes, contentType };
+    return { bytes: res.bytes, contentType: res.contentType };
   }
   throw new ToolError("Too many redirects");
 }

@@ -1,5 +1,6 @@
 import { db } from "./db.js";
 import { recordRevision } from "./storage/revisions.js";
+import { assertLegacyContentEditable } from "./decks/lock.js";
 import { invalidateSeoCache } from "./seo/caches.js";
 import { escapeLike } from "./lib/slug.js";
 import { decryptToken, encryptToken, isEncryptedToken } from "./lib/token-crypto.js";
@@ -2449,6 +2450,10 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateEstimate(id: number, data: Partial<InsertEstimate>): Promise<Estimate> {
+    if (data.services !== undefined) {
+      const current = await this.getEstimate(id);
+      await assertLegacyContentEditable("estimate", String(id), current?.services, data.services);
+    }
     const [updated] = await db.update(estimates)
       .set({ ...data, updatedAt: new Date() })
       .where(eq(estimates.id, id))
@@ -2546,6 +2551,10 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updatePresentation(id: string, data: Partial<InsertPresentation>): Promise<Presentation> {
+    if (data.slides !== undefined) {
+      const current = await this.getPresentation(id);
+      await assertLegacyContentEditable("presentation", id, current?.slides, data.slides);
+    }
     const [row] = await db
       .update(presentations)
       .set({ ...data, updatedAt: new Date() })
