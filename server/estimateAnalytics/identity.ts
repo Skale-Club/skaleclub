@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   ESTIMATE_ANALYTICS_COPY, ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION, ESTIMATE_ANALYTICS_RENDERER_VERSION,
-  type AnalyticsBranding, type AnalyticsSlide, type EstimateAnalyticsSnapshot,
+  type AnalyticsBranding, type AnalyticsSlide, type EstimateAnalyticsSnapshot, type EstimateAnalyticsRendererVersion,
 } from "#shared/estimate-analytics.js";
 import type { CompanySettings, Estimate, EstimateServiceItem } from "#shared/schema.js";
 import { estimateServiceItemSchema } from "#shared/schema/estimates.js";
@@ -124,7 +124,12 @@ function analyticsDeckSlideKind(slide: Slide): AnalyticsSlide["kind"] {
   }
 }
 
-export function createEstimateRevision(estimate: Estimate, branding: AnalyticsBranding, publishedDeck?: Deck) {
+export function createEstimateRevision(estimate: Estimate, branding: AnalyticsBranding, publishedDeck?: Deck): {
+  rendererVersion: EstimateAnalyticsRendererVersion;
+  snapshot: EstimateAnalyticsSnapshot;
+  slides: AnalyticsSlide[];
+  contentHash: string;
+} {
   const { id, slug, clientName, companyName, contactName } = estimate;
   if (publishedDeck) {
     const rendererVersion = ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION;
