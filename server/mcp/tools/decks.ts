@@ -11,12 +11,17 @@ import {
   getDeck,
   listDeckRevisions,
   restoreDeckRevision,
-  saveDeck,
   setDeckRenderer,
 } from "../../decks/store.js";
-import { estimateToDeck, presentationToDeck } from "#shared/slides/convert.js";
+import {
+  currentDeck,
+  previewPath,
+  resolveDocument,
+  saveDeckGuarded,
+  type ResolvedDocument,
+} from "../../decks/documents.js";
 import { deckSchema, type Deck } from "#shared/slides/schema.js";
-import { validateDeck, type DeckIssue, type DeckValidation } from "#shared/slides/validate.js";
+import { validateDeck } from "#shared/slides/validate.js";
 import * as ops from "#shared/slides/ops.js";
 import { DECK_RENDERERS, type DeckDocumentType } from "#shared/schema/decks.js";
 
@@ -48,46 +53,7 @@ const baseRevisionParam = z.number().int().min(0).optional()
   .describe("Revision you read (from decks_get). When given, the edit fails if the deck changed since.");
 const summaryParam = z.string().max(200).optional().describe("Short note stored with the revision");
 
-interface ResolvedDocument {
-  documentType: DeckDocumentType;
-  documentId: string;
-  slug: string;
-  title: string;
-  legacyDeck: () => Deck;
-}
-
 class ToolError extends Error {}
-
-async function resolveDocument(documentType: DeckDocumentType, id?: string, slug?: string): Promise<ResolvedDocument> {
-  if (!id && !slug) throw new ToolError("Provide id or slug");
-  if (documentType === "estimate") {
-    const numericId = id ? Number(id) : NaN;
-    if (id && (!Number.isInteger(numericId) || numericId <= 0)) throw new ToolError("Estimate id must be a positive integer");
-    const estimate = id ? await storage.getEstimate(numericId) : await storage.getEstimateBySlug(slug!);
-    if (!estimate) throw new ToolError("Estimate not found");
-    return {
-      documentType,
-      documentId: String(estimate.id),
-      slug: estimate.slug,
-      title: estimate.companyName || estimate.clientName,
-      legacyDeck: () => estimateToDeck({
-        clientName: estimate.clientName,
-        companyName: estimate.companyName,
-        contactName: estimate.contactName,
-        services: estimate.services ?? [],
-      }),
-    };
-  }
-  const presentation = id ? await storage.getPresentation(id) : await storage.getPresentationBySlug(slug!);
-  if (!presentation) throw new ToolError("Presentation not found");
-  return {
-    documentType,
-    documentId: presentation.id,
-    slug: presentation.slug,
-    title: presentation.title,
-    legacyDeck: () => presentationToDeck(presentation.slides ?? []),
-  };
-}
 
 async function siteOrigin(): Promise<string> {
   try {
@@ -100,24 +66,7 @@ async function siteOrigin(): Promise<string> {
 }
 
 async function previewUrl(doc: ResolvedDocument): Promise<string> {
-  const path = doc.documentType === "estimate" ? "e" : "p";
-  return `${await siteOrigin()}/${path}/${encodeURIComponent(doc.slug)}?slides=1`;
-}
-
-async function currentDeck(doc: ResolvedDocument) {
-  const stored = await getDeck(doc.documentType, doc.documentId);
-  if (stored) return { deck: stored.deck, revision: stored.revision, renderer: stored.renderer, stored: true };
-  return { deck: doc.legacyDeck(), revision: 0, renderer: "legacy" as const, stored: false };
-}
-
-function issueKey(issue: DeckIssue): string {
-  return `${issue.code}|${issue.slideId ?? ""}|${issue.path ?? ""}|${issue.message}`;
-}
-
-/** Errors present after an edit that were not there before it. */
-function introducedErrors(before: DeckValidation, after: DeckValidation): DeckIssue[] {
-  const existing = new Set(before.issues.filter((i) => i.severity === "error").map(issueKey));
-  return after.issues.filter((i) => i.severity === "error" && !existing.has(issueKey(i)));
+  return `${await siteOrigin()}${previewPath(doc)}`;
 }
 
 function text(value: unknown) {
@@ -225,28 +174,24 @@ export function registerDeckTools(server: McpServer, audit: AuditFn, tokenId: st
   ) {
     const current = await currentDeck(doc);
     if (baseRevision !== undefined && baseRevision !== current.revision) throw new DeckConflictError(current.revision);
-    const before = validateDeck(current.deck);
-    const nextDeck = apply(current.deck);
-    const after = validateDeck(nextDeck);
-    const introduced = introducedErrors(before, after);
-    if (introduced.length) {
-      return { saved: false, revision: current.revision, error: "The edit adds validation errors; nothing was saved", issues: introduced };
-    }
-    const saved = await saveDeck({
-      documentType: doc.documentType,
-      documentId: doc.documentId,
-      deck: nextDeck,
+    const result = await saveDeckGuarded({
+      doc,
+      current,
+      deck: apply(current.deck),
       baseRevision: current.revision,
       source: "mcp",
       actor,
       summary: summary ?? null,
     });
+    if (!result.saved) {
+      return { saved: false, revision: result.revision, error: "The edit adds validation errors; nothing was saved", issues: result.issues };
+    }
     return {
       saved: true,
-      revision: saved.revision,
-      renderer: saved.renderer,
+      revision: result.stored.revision,
+      renderer: result.stored.renderer,
       previewUrl: await previewUrl(doc),
-      validation: { ok: after.ok, errors: after.errors, warnings: after.warnings, issues: after.issues },
+      validation: result.validation,
     };
   }
 
@@ -292,13 +237,14 @@ export function registerDeckTools(server: McpServer, audit: AuditFn, tokenId: st
 
   server.tool(
     "decks_save",
-    "Replace the whole deck. Use the granular tools for small changes. Schema or rule errors block the save; warnings are returned.",
+    "Replace the whole deck. Use the granular tools for small changes. New schema or rule errors block the save (errors the saved deck already had do not); warnings are returned.",
     { ...docShape, deck: jsonStringOrValue(z.unknown()), baseRevision: z.number().int().min(0).describe("Revision you read; 0 when none is stored"), summary: summaryParam },
     async ({ documentType, id, slug, deck, baseRevision, summary }) => run("decks_save", "update", { documentType, id, slug }, async (doc) => {
-      const validation = validateDeck(deck);
-      if (!validation.ok) return { saved: false, error: "Validation errors; nothing was saved", validation };
-      const saved = await saveDeck({ documentType: doc.documentType, documentId: doc.documentId, deck, baseRevision, source: "mcp", actor, summary: summary ?? null });
-      return { saved: true, revision: saved.revision, renderer: saved.renderer, previewUrl: await previewUrl(doc), validation };
+      const current = await currentDeck(doc);
+      if (baseRevision !== current.revision) throw new DeckConflictError(current.revision);
+      const result = await saveDeckGuarded({ doc, current, deck, baseRevision, source: "mcp", actor, summary: summary ?? null });
+      if (!result.saved) return { saved: false, error: "The deck adds validation errors; nothing was saved", issues: result.issues, validation: result.validation };
+      return { saved: true, revision: result.stored.revision, renderer: result.stored.renderer, previewUrl: await previewUrl(doc), validation: result.validation };
     }),
   );
 
