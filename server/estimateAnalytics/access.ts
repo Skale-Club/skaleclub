@@ -54,7 +54,7 @@ export function createEstimateAnalyticsAccess(deps: EstimateAnalyticsAccessDepen
     const legacy = gateVerified && Boolean(estimate.accessCode);
     const detailed = analyticsEnabledForEstimate(estimate.id, settings);
     if (!legacy && !detailed) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | NodeJS.Timeout | undefined;
     const timeout = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, PREPARATION_BUDGET_MS); });
     try {
       if (await Promise.race([excluded(req), timeout]) !== false) return;
