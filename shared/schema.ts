@@ -4,6 +4,7 @@ export * from "./schema/cms.js";
 export * from "./schema/forms.js";
 export * from "./schema/settings.js";
 export * from "./schema/estimates.js";
+export * from "./schema/estimateAnalytics.js";
 export * from "./schema/presentations.js";
 export * from "./schema/blog.js";
 export * from "./schema/hub.js";

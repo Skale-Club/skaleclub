@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { SectionContent, type PublicEstimate } from '@/pages/EstimateViewer';
+import { ESTIMATE_ANALYTICS_RENDERER_VERSION, type AnalyticsClickPoint, type AnalyticsSlideReading, type EstimateAnalyticsRevisionResponse, type AnalyticsLanguage } from '@shared/estimate-analytics';
+import { projectAnalyticsPoint } from '@/lib/estimate-analytics';
+import type { AnalyticsCopy } from './analytics-copy';
+
+interface MapProps {
+  revision: EstimateAnalyticsRevisionResponse;
+  slideKey: string;
+  language: AnalyticsLanguage;
+  width: number;
+  height: number;
+  points: AnalyticsClickPoint[];
+  attention?: AnalyticsSlideReading;
+  mode: 'clicks' | 'attention';
+  copy: AnalyticsCopy;
+}
+
+/** A script-free viewport isolates historical media queries from the admin screen. */
+export function EstimateAnalyticsMap(props: MapProps) {
+  const { revision, slideKey, language, width, height, points, attention, mode, copy } = props;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [body, setBody] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState({ available: 600, content: height });
+  const slide = revision.slides.find(item => item.key === slideKey);
+  const supported = revision.rendererVersion === ESTIMATE_ANALYTICS_RENDERER_VERSION;
+  const scale = Math.min(1, size.available / width);
+
+  useEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setSize(old => ({ ...old, available: Math.max(1, entry.contentRect.width) })));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = surface.current;
+    if (!el || !body) return;
+    const measure = () => setSize(old => ({ ...old, content: Math.max(height, Math.ceil(el.scrollHeight)) }));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [body, slideKey, language, height, revision.revisionId]);
+
+  useEffect(() => {
+    const el = canvas.current;
+    const root = surface.current;
+    if (!el || !root || !body || !supported) return;
+    // Bound the bitmap independently of a very tall archived slide.
+    const w = Math.min(width, 1200);
+    const h = Math.min(size.content, 4096);
+    el.width = w; el.height = h;
+    const ctx = el.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    if (mode === 'clicks') {
+      for (const point of points) {
+        const { x, y } = projectAnalyticsPoint(point, w, h);
+        const radius = Math.max(8, 22 * w / width);
+        const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        gradient.addColorStop(0, 'rgba(255,65,40,.7)');
+        gradient.addColorStop(.4, 'rgba(255,190,30,.35)');
+        gradient.addColorStop(1, 'rgba(255,190,30,0)');
+        ctx.fillStyle = gradient; ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      }
+    } else if (attention) {
+      const areas = [
+        { el: root, seconds: attention.bodyDwellSeconds },
+        ...(['price', 'reference'] as const).flatMap(target => Array.from(root.querySelectorAll<HTMLElement>(`[data-analytics-target="${target}"]`)).map(el => ({ el, seconds: target === 'price' ? attention.priceDwellSeconds : attention.referenceDwellSeconds }))),
+      ];
+      const rect = root.getBoundingClientRect();
+      const max = Math.max(1, ...areas.map(area => area.seconds));
+      for (const area of areas) {
+        if (!area.seconds) continue;
+        const box = area.el.getBoundingClientRect();
+        ctx.fillStyle = `rgba(245,158,11,${.12 + .35 * area.seconds / max})`;
+        ctx.strokeStyle = 'rgba(251,191,36,.9)'; ctx.lineWidth = 2;
+        const x = (box.left - rect.left) / width * w;
+        const y = (box.top - rect.top) / size.content * h;
+        const bw = box.width / width * w;
+        const bh = box.height / size.content * h;
+        ctx.fillRect(x, y, bw, bh); ctx.strokeRect(x + 1, y + 1, Math.max(0, bw - 2), Math.max(0, bh - 2));
+      }
+    }
+  }, [body, points, attention, mode, width, size.content, supported, slideKey, language]);
+
+  function initialize() {
+    const doc = frame.current?.contentDocument;
+    if (!doc) return;
+    // Copy CSS only. The iframe cannot execute proposal scripts or telemetry.
+    doc.head.replaceChildren();
+    for (const node of document.querySelectorAll('style,link[rel="stylesheet"]')) doc.head.appendChild(node.cloneNode(true));
+    const style = doc.createElement('style');
+    style.textContent = 'html,body{margin:0;background:#09090b;color:white;overflow:hidden}*{box-sizing:border-box}a{pointer-events:none}';
+    doc.head.appendChild(style);
+    doc.documentElement.classList.add('dark');
+    doc.documentElement.lang = language;
+    setBody(doc.body);
+  }
+
+  if (!supported) return <p className="rounded-lg border p-4 text-sm text-muted-foreground">{copy.unsupported}</p>;
+  if (!slide) return <p>{copy.noMap}</p>;
+  const data: PublicEstimate = { ...revision.snapshot.estimate, note: null, createdAt: null, hasAccessCode: false };
+  const branding = { ...revision.snapshot.branding, companyName: revision.snapshot.branding.companyName ?? 'Skale Club' };
+  return (
+    <div ref={container} className="w-full min-w-0" data-testid="estimate-analytics-map">
+      <div className="relative overflow-hidden rounded-lg border bg-zinc-950" style={{ height: size.content * scale, maxWidth: width * scale }}>
+        <iframe ref={frame} title={`${copy.slide}: ${language === 'pt-BR' ? slide.titlePt : slide.title}`} sandbox="allow-same-origin" srcDoc="<!doctype html><html><head></head><body></body></html>" onLoad={initialize} tabIndex={-1}
+          className="absolute left-0 top-0 border-0" style={{ width, height: size.content, transform: `scale(${scale})`, transformOrigin: '0 0', pointerEvents: 'none' }} />
+        {body && createPortal(
+          <div style={{ width, height }} inert>
+            <div ref={surface} data-analytics-surface className="relative min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-24 md:pb-20">
+              <SectionContent index={slide.index} data={data} lang={language} siteSettings={branding} copyOverride={revision.snapshot.copy[language === 'pt-BR' ? 'pt' : 'en']} />
+              <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
+            </div>
+          </div>, body)}
+      </div>
+    </div>
+  );
+}

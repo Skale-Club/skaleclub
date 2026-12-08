@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Plus,
@@ -38,6 +38,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { EstimateDialogForm } from './estimates/EstimateDialogForm';
 import { EstimateListRow } from './estimates/EstimateListRow';
 import { EstimateAccessCodeDialog } from './estimates/EstimateAccessCodeDialog';
+const EstimateAnalyticsSheet = lazy(() => import('./estimates/EstimateAnalyticsSheet'));
 
 function normalizeEstimateSlug(value: string): string {
   return value
@@ -59,6 +60,7 @@ export function EstimatesSection() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingEstimate, setEditingEstimate] = useState<Estimate | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Estimate | null>(null);
+  const [analyticsEstimate, setAnalyticsEstimate] = useState<EstimateWithStats | null>(null);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [editingAccessCodeEstimate, setEditingAccessCodeEstimate] = useState<Estimate | null>(null);
@@ -345,7 +347,8 @@ export function EstimatesSection() {
                 onCommitSlug={commitSlug}
                 onCancelSlug={() => { skipSlugBlurRef.current = true; setEditingSlugId(null); setSlugValue(''); }}
                 onCopyLink={handleCopyLink}
-                onOpenLink={(slug) => window.open(`/e/${slug}`, '_blank', 'noopener,noreferrer')}
+                onOpenLink={(slug) => window.open(`/e/${slug}?preview=1`, '_blank', 'noopener,noreferrer')}
+                onAnalytics={setAnalyticsEstimate}
                 onEditAccessCode={(est) => { setEditingAccessCodeEstimate(est); setAccessCodeValue(est.accessCode ?? ''); }}
                 onEdit={(est) => { setEditingEstimate(est); setIsDialogOpen(true); }}
                 onDelete={setDeleteTarget}
@@ -431,6 +434,7 @@ export function EstimatesSection() {
       </Dialog>
 
       {/* Access Code dialog */}
+      {analyticsEstimate && <Suspense fallback={<p role="status">{t('Loading...')}</p>}><EstimateAnalyticsSheet key={analyticsEstimate.id} estimate={analyticsEstimate} onClose={() => setAnalyticsEstimate(null)} /></Suspense>}
       <EstimateAccessCodeDialog
         estimate={editingAccessCodeEstimate}
         value={accessCodeValue}

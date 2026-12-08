@@ -5,6 +5,9 @@ import { Input } from '@/components/ui/input';
 import { PageThumbnail } from '@/components/ui/PageThumbnail';
 import type { EstimateWithStats } from '@shared/schema';
 import { PresentLiveButton } from '@/components/live/PresentLiveButton';
+import { useContext } from 'react';
+import { LanguageContext } from '@/context/LanguageContext';
+import { analyticsCopy } from './analytics-copy';
 
 type EstimateListRowProps = {
   est: EstimateWithStats;
@@ -20,6 +23,7 @@ type EstimateListRowProps = {
   onEditAccessCode: (est: EstimateWithStats) => void;
   onEdit: (est: EstimateWithStats) => void;
   onDelete: (est: EstimateWithStats) => void;
+  onAnalytics?: (est: EstimateWithStats) => void;
 };
 
 export function EstimateListRow({
@@ -36,7 +40,9 @@ export function EstimateListRow({
   onEditAccessCode,
   onEdit,
   onDelete,
+  onAnalytics,
 }: EstimateListRowProps) {
+  const analyticsLabel = analyticsCopy[useContext(LanguageContext)?.language ?? 'en'].title;
   return (
     <div className="flex flex-wrap items-center gap-3 border rounded-lg p-4 bg-card">
       <PageThumbnail
@@ -83,10 +89,10 @@ export function EstimateListRow({
         <Layers className="w-3 h-3" />
         {est.services.length}
       </Badge>
-      <Badge variant="secondary" className="text-xs gap-1 shrink-0">
+      <Button variant="outline" size="sm" aria-label={analyticsLabel} title={analyticsLabel} onClick={() => onAnalytics?.(est)} disabled={!onAnalytics} className="h-7 gap-1 px-2 text-xs shrink-0">
         <Eye className="w-3 h-3" />
-        {est.viewCount ?? 0}
-      </Badge>
+        Analytics
+      </Button>
       <Button
         variant="ghost"
         size="icon"

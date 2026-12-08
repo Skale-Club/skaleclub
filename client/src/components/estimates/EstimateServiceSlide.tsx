@@ -53,6 +53,7 @@ export function EstimateReferenceCard({ reference, lang }: { reference: Estimate
       rel="noopener noreferrer"
       aria-label={`${action}: ${title}`}
       data-testid="estimate-reference-card"
+      data-analytics-target="reference"
       className="group flex w-full max-w-md min-w-0 items-center gap-3 rounded-lg border border-white/10 bg-white/[.025] p-2.5 text-white transition-colors hover:border-sky-300/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300"
     >
       <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded bg-zinc-800 sm:h-16 sm:w-24">
@@ -114,7 +115,7 @@ export function EstimateComparisonTable({ comparison, lang, title }: { compariso
             );
           })}
         </tbody>
-        <tfoot className="border-t border-white/15 bg-sky-300/[.09]">
+        <tfoot data-analytics-target="price" className="border-t border-white/15 bg-sky-300/[.09]">
           <tr className="align-top">
             <th scope="row" className="p-2 text-xs font-semibold leading-relaxed text-zinc-300 sm:p-4 sm:text-sm">
               {lang === 'pt-BR' ? 'Valor' : 'Price'}
