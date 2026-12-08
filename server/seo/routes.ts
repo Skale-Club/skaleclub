@@ -9,6 +9,7 @@ import { publicDownloadableApp, type PublicDownloadableApp } from "#shared/schem
 import { storage } from "../storage.js";
 import { fromPortfolioService, type CatalogItem } from "#shared/catalog.js";
 import { platformDbSlug, platformSlug } from "#shared/platforms.js";
+import { getEstimatePreviewRow, type EstimatePreviewRow } from "./estimatePreview.js";
 
 // Decides, for a request that reached the SPA fallback, whether the URL is a
 // real page (200) or a soft 404, and whether it must stay out of the index.
@@ -32,6 +33,8 @@ export interface RouteResolution {
   blog: BlogRow | null;
   application?: PublicDownloadableApp;
   platform?: CatalogItem;
+  /** The proposal at /e/<slug>, for its link preview (the page itself stays noindex). */
+  estimate?: EstimatePreviewRow | null;
 }
 
 // First path segments the client routes explicitly before its `/:slug` landing
@@ -123,6 +126,17 @@ export async function resolveRoute(
     }
   }
   if (hasPrefix(path, "/admin") || hasPrefix(path, "/oauth") || hasPrefix(path, "/print")) return ok();
+  const estimateSlug = /^\/e\/([^/]+)$/.exec(path)?.[1];
+  if (estimateSlug) {
+    // Fail open like the lookups below: a database error keeps the page, it only
+    // loses the per-proposal preview.
+    try {
+      return ok({ estimate: await getEstimatePreviewRow(decodeURIComponent(estimateSlug)) });
+    } catch (err) {
+      console.error("[seo] estimate preview lookup failed:", (err as Error).message);
+      return ok();
+    }
+  }
   if (["/live/", "/contracts/", "/e/", "/p/", "/f/", "/w/"].some((prefix) => path.startsWith(prefix) && path.length > prefix.length)) return ok();
   for (const vcard of Array.from(routes.vcards)) if (hasPrefix(path, vcard)) return ok();
   for (const hub of Array.from(routes.hubs)) {

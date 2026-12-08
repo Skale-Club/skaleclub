@@ -10,6 +10,7 @@ import { randomSlugSuffix } from "../lib/slug.js";
 import { z } from "zod";
 import { publicDeckFields } from "../decks/documents.js";
 import { estimateToDeck } from "#shared/slides/convert.js";
+import { getEstimatePreviewRow, renderEstimatePreviewPng } from "../seo/estimatePreview.js";
 
 const thumbnailSchema = z.object({
   thumbnailUrl: z.string().startsWith("data:image/webp;base64,").max(1_000_000),
@@ -136,6 +137,27 @@ export function registerEstimatesRoutes(app: Express) {
     } catch (err) {
       console.error("[estimates] GET /api/estimates/slug/:slug failed:", err);
       res.status(500).json({ message: "Failed to load estimate" });
+    }
+  });
+
+  // Link-preview image for /e/<slug> (og:image). An unknown or gated slug gets
+  // the neutral Skale Club card, so the response never tells whether a slug
+  // exists or whom a gated proposal is for. The URL carries ?v=<name hash>, so
+  // a renamed proposal gets a new URL and the image itself can be cached.
+  app.get("/api/estimates/slug/:slug/preview.png", rateLimitMiddleware({ limit: 60, windowMs: 60_000 }), async (req, res) => {
+    try {
+      const [row, settings] = await Promise.all([
+        getEstimatePreviewRow(routeParam(req, "slug")),
+        storage.getCompanySettings().catch(() => null),
+      ]);
+      const png = renderEstimatePreviewPng(row, settings?.companyName?.trim() || "Skale Club");
+      res.set("Content-Type", "image/png");
+      res.set("Cache-Control", "public, max-age=3600, s-maxage=86400");
+      res.set("X-Robots-Tag", "noindex");
+      res.send(png);
+    } catch (err) {
+      console.error("[estimates] GET /api/estimates/slug/:slug/preview.png failed:", err);
+      res.status(500).json({ message: "Failed to render preview" });
     }
   });
 

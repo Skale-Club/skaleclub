@@ -16,6 +16,7 @@ import { getPlatformLanding } from "#shared/platformLandings.js";
 import { platformPath } from "#shared/platforms.js";
 import { HeadEditor } from "./head.js";
 import type { RouteResolution } from "./routes.js";
+import { PREVIEW_HEIGHT, PREVIEW_WIDTH, estimatePreviewImagePath, estimatePreviewText } from "./estimatePreview.js";
 import { PRODUCT_CARDS } from "#shared/products.js";
 import {
   absoluteUrl,
@@ -97,7 +98,23 @@ export function injectSeo(html: string, pathname: string, ctx: InjectContext): s
   if (route.noindex || route.status === 404) {
     head.meta("name", "robots", NOINDEX_ROBOTS);
     head.canonical(null).removeMeta("property", "og:url").alternates([]).jsonLd([]);
-    if (seo && route.status === 200) {
+    if (route.estimate && route.status === 200) {
+      // A proposal link: preview the proposal itself, not the site's homepage.
+      const brand = settings?.companyName?.trim() || "Skale Club";
+      const { title, description } = estimatePreviewText(route.estimate, brand);
+      const imageUrl = absoluteUrl(origin, estimatePreviewImagePath(route.estimate));
+      head
+        .title(title)
+        .meta("name", "description", description)
+        .meta("property", "og:title", title)
+        .meta("property", "og:description", description)
+        .meta("name", "twitter:title", title)
+        .meta("name", "twitter:description", description)
+        .meta("property", "og:image", imageUrl)
+        .meta("property", "og:image:width", String(PREVIEW_WIDTH))
+        .meta("property", "og:image:height", String(PREVIEW_HEIGHT))
+        .meta("name", "twitter:image", imageUrl);
+    } else if (seo && route.status === 200) {
       head.title(seo.title).meta("name", "description", seo.description);
       head.meta("property", "og:title", seo.title).meta("property", "og:description", seo.description);
       head.meta("property", "og:locale", seo.locale).lang(seo.locale === "pt_BR" ? "pt-BR" : "en");
