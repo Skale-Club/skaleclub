@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Request } from "express";
+import { analyticsUuidSchema } from "#shared/estimate-analytics.js";
 
 export function analyticsEnabledForEstimate(estimateId: number, env = process.env): boolean {
   return env.ESTIMATE_ANALYTICS_ENABLED === "true" &&
@@ -24,7 +25,7 @@ function signature(secret: string, body: string): Buffer {
 }
 
 export function signAnalyticsGrant(secret: string, grant: AnalyticsGrant): string {
-  const body = Buffer.from(JSON.stringify(grant)).toString("base64url");
+  const body = Buffer.from(JSON.stringify({ ...grant, revisionId: grant.revisionId?.toLowerCase() ?? null })).toString("base64url");
   return `${body}.${signature(secret, body).toString("base64url")}`;
 }
 
@@ -39,17 +40,18 @@ export function verifyAnalyticsGrant(secret: string, value: string | undefined, 
   try {
     const grant = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as AnalyticsGrant;
     if (!grant || !Number.isSafeInteger(grant.estimateId) || grant.estimateId <= 0 ||
-      (grant.revisionId !== null && !/^[0-9a-f-]{36}$/.test(grant.revisionId)) ||
-      typeof grant.gateHash !== "string" || !Number.isSafeInteger(grant.gateVersion) ||
+      typeof grant.gateHash !== "string" || !Number.isSafeInteger(grant.gateVersion) || grant.gateVersion < 0 ||
       !Number.isSafeInteger(grant.expiresAt) || grant.expiresAt <= now) return null;
-    return grant;
+    if (grant.revisionId === null) return grant;
+    const revisionId = analyticsUuidSchema.safeParse(grant.revisionId);
+    return revisionId.success ? { ...grant, revisionId: revisionId.data } : null;
   } catch {
     return null;
   }
 }
 
 export function analyticsCookieName(revisionId: string | null): string {
-  return revisionId ? `estimate_grant_${revisionId.replaceAll("-", "")}` : "estimate_legacy_unlock";
+  return revisionId ? `estimate_grant_${revisionId.toLowerCase().replaceAll("-", "")}` : "estimate_legacy_unlock";
 }
 
 export function analyticsCookiePath(slug: string, revisionId: string | null): string {

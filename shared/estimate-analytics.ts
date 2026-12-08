@@ -18,12 +18,13 @@ export function analyticsDeviceForWidth(width: number): AnalyticsDevice {
   return width < 640 ? "mobile" : width < 1024 ? "tablet" : "desktop";
 }
 
-const uuid = z.uuid();
+export const analyticsUuidSchema = z.uuid().transform((value) => value.toLowerCase());
 const viewportWidth = z.number().int().min(1).max(8192);
 const viewportHeight = z.number().int().min(1).max(8192);
-export const estimateAnalyticsSlideKeySchema = z.string().regex(/^(?:cover|about|closing|service:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/);
+export const estimateAnalyticsSlideKeySchema = z.string().regex(/^(?:cover|about|closing|service:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/)
+  .transform((value) => value.toLowerCase());
 const base = {
-  id: uuid,
+  id: analyticsUuidSchema,
   offsetMs: z.number().int().min(0).max(ESTIMATE_ANALYTICS_SESSION_MS),
   slideKey: estimateAnalyticsSlideKeySchema,
   language: analyticsLanguageSchema,
@@ -54,9 +55,9 @@ export const estimateAnalyticsEventSchema = z.discriminatedUnion("type", [
 
 export const estimateAnalyticsSessionSchema = z.strictObject({
   schemaVersion: z.literal(ESTIMATE_ANALYTICS_SCHEMA_VERSION),
-  clientSessionId: uuid,
-  browserId: uuid,
-  revisionId: uuid,
+  clientSessionId: analyticsUuidSchema,
+  browserId: analyticsUuidSchema,
+  revisionId: analyticsUuidSchema,
   language: analyticsLanguageSchema,
   viewportWidth,
   viewportHeight,
@@ -64,8 +65,8 @@ export const estimateAnalyticsSessionSchema = z.strictObject({
 
 export const estimateAnalyticsBatchSchema = z.strictObject({
   schemaVersion: z.literal(ESTIMATE_ANALYTICS_SCHEMA_VERSION),
-  sessionId: uuid,
-  revisionId: uuid,
+  sessionId: analyticsUuidSchema,
+  revisionId: analyticsUuidSchema,
   events: z.array(estimateAnalyticsEventSchema).min(1).max(ESTIMATE_ANALYTICS_MAX_EVENTS),
 });
 
@@ -188,6 +189,8 @@ export interface AnalyticsSlideReading {
 export interface EstimateAnalyticsSummary {
   legacyOpens: number;
   legacyLastViewedAt: string | null;
+  /** Interaction filters count retained qualified visits with at least one matching event. */
+  countBasis: "qualified_opens" | "event_participation";
   qualifiedOpens: number;
   lifetimeQualifiedOpens: number;
   /** Only retained qualified sessions can contribute a browser identifier. */

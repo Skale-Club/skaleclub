@@ -412,6 +412,7 @@ export default function EstimateViewer() {
 
   const { slug } = useParams<{ slug: string }>();
   const hasTrackedView = useRef(false);
+  const countingMode = useRef<{ slug: string; mode: 'legacy' | 'detailed' } | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -436,6 +437,10 @@ export default function EstimateViewer() {
     : hasFullEstimateData(data)
       ? data
       : unlockedEstimate ?? undefined;
+  if (content && countingMode.current?.slug !== slug) {
+    countingMode.current = { slug: slug ?? '', mode: content.analytics ? 'detailed' : 'legacy' };
+    hasTrackedView.current = false;
+  }
   // Initial slide is read from the URL hash (1-based, e.g. #3 = slide 3).
   // Falls back to 0 (cover) when hash is missing or invalid. Refresh and
   // browser back/forward both restore the slide via the hashchange handler below.
@@ -476,7 +481,7 @@ export default function EstimateViewer() {
 
   useEffect(() => {
     if (isPreview) return;
-    if (content?.analytics) return;
+    if (countingMode.current?.mode !== 'legacy') return;
     if (data && (!data.hasAccessCode || isUnlocked) && !hasTrackedView.current) {
       hasTrackedView.current = true;
       trackView();
@@ -484,7 +489,7 @@ export default function EstimateViewer() {
   }, [data, isUnlocked, content?.analytics]);
 
   useEstimateAnalytics({ slug: slug ?? '', descriptor: content?.analytics,
-    enabled: Boolean(content && !isPreview && content.analytics?.slides.length === content.services.length + 3),
+    enabled: Boolean(content && !isPreview && countingMode.current?.mode === 'detailed' && content.analytics?.slides.length === content.services.length + 3),
     language: lang, activeIndex, screenRef, scrollRef: scrollContainerRef });
   const viewerBranding = content?.analytics?.branding
     ? { ...content.analytics.branding, companyName: content.analytics.branding.companyName ?? 'Skale Club' }

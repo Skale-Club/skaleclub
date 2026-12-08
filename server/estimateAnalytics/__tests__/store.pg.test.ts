@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { after, before, describe, it } from "node:test";
-import { ESTIMATE_ANALYTICS_RENDERER_VERSION, type EstimateAnalyticsBatch } from "#shared/estimate-analytics.js";
+import { ESTIMATE_ANALYTICS_RENDERER_VERSION, estimateAnalyticsBatchSchema, type EstimateAnalyticsBatch } from "#shared/estimate-analytics.js";
 import { createEstimateRevision } from "../identity.js";
 import { PostgresEstimateAnalyticsStore } from "../postgresStore.js";
 import { PostgresEstimateAnalyticsReports } from "../reports.js";
-import type { GrantScope } from "../store.js";
+import type { EstimateAnalyticsRevision, GrantScope } from "../store.js";
 import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakeSessionInput } from "./fixtures.js";
 
 function disposableDatabase(): boolean {
@@ -28,8 +28,13 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
   let reports: PostgresEstimateAnalyticsReports;
   let estimate = fakeEstimate();
   const date = { from: "2026-12-01", to: "2026-12-01" };
-  let revision: Awaited<ReturnType<PostgresEstimateAnalyticsStore["prepareRevision"]>>;
+  let revision: EstimateAnalyticsRevision;
   let scope: GrantScope;
+
+  async function readSourceRowVersion() {
+    const { rows } = await pool.query<{ version: string }>("SELECT xmin::text AS version FROM public.estimates WHERE id = $1", [estimate.id]);
+    return rows[0].version;
+  }
 
   before(async () => {
     ({ pool } = await import("../../db.js"));
@@ -54,9 +59,11 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
       [estimate.clientName, slug, estimate.accessCode, JSON.stringify(estimate.services), fakeEstimateDate],
     );
     estimate = { ...estimate, id: created.rows[0].id, slug };
-    revision = await store.prepareRevision({
+    const prepared = await store.prepareRevision({
       ...createEstimateRevision(estimate, fakeBranding), estimateId: estimate.id, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION,
-    }, fakeEstimateDate);
+    }, fakeEstimateDate, await readSourceRowVersion());
+    assert.ok(prepared);
+    revision = prepared;
     const originalGate = estimate.accessCode;
     scope = {
       estimateId: estimate.id, revisionId: revision.id, gateVersion: revision.gateVersion,
@@ -88,8 +95,8 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
     assert.ok(rows.every((row) => row.relrowsecurity && !row.browser_acl));
     const again = await store.prepareRevision({
       ...createEstimateRevision(estimate, fakeBranding), estimateId: estimate.id, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION,
-    }, new Date(fakeEstimateDate.getTime() + 1_000));
-    assert.equal(again.id, revision.id);
+    }, new Date(fakeEstimateDate.getTime() + 1_000), await readSourceRowVersion());
+    assert.equal(again?.id, revision.id);
   });
 
   it("serializes concurrent opens, rolls back failed batches and preserves exact read totals", async () => {
@@ -150,6 +157,29 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
     assert.equal(otherLayout.totalClicks, 0);
     assert.deepEqual(otherLayout.attention, []);
     assert.deepEqual(otherLayout.viewports, [{ width: 390, height: 844 }]);
+    const interaction = { language: "pt-BR", viewportWidth: 1150, viewportHeight: 780 } as const;
+    const translatedClick = { ...click, id: randomUUID(), offsetMs: 21_000, ...interaction };
+    const translatedBatch = batch([translatedClick, { ...translatedClick, id: translatedClick.id.toUpperCase() }]);
+    assert.deepEqual(await store.appendBatch(scope, estimateAnalyticsBatchSchema.parse(translatedBatch), clock(22_000)),
+      { accepted: 1, duplicates: 1 });
+    const matchingFilter = { ...interaction, device: "desktop", slideKey: translatedClick.slideKey } as const;
+    const matching = (await reports.summary(estimate.id, date, matchingFilter, true, clock(22_000))).summary;
+    assert.equal(matching.countBasis, "event_participation");
+    assert.equal(matching.qualifiedOpens, 1);
+    assert.equal(matching.uniqueVisitors, 1);
+    assert.equal(matching.lastViewedAt, clock(22_000).toISOString());
+    assert.equal(matching.referenceClicks, 1);
+    assert.deepEqual(matching.deviceSplit, { mobile: 0, tablet: 0, desktop: 1 });
+    const matchingTimeline = await reports.sessions(estimate.id, date, matchingFilter);
+    assert.equal(matchingTimeline?.sessions.length, 1);
+    assert.equal(matchingTimeline?.sessions[0].language, "pt-BR");
+    assert.equal(matchingTimeline?.sessions[0].device, "desktop");
+    assert.equal(matchingTimeline?.sessions[0].referenceClicks, 1);
+    assert.equal(matchingTimeline?.sessions[0].activeSeconds, 0);
+    const unmatchedTimeline = await reports.sessions(estimate.id, date, { ...matchingFilter, language: "en" });
+    assert.deepEqual(unmatchedTimeline?.sessions, []);
+    assert.equal((await reports.summary(estimate.id, date, {}, true)).summary.qualifiedOpens, 1);
+
     const afterUpdate = (await pool.query<{ updated_at: Date }>("SELECT updated_at FROM public.estimates WHERE id = $1", [estimate.id])).rows[0];
     assert.deepEqual(beforeUpdate, afterUpdate);
 
@@ -169,10 +199,13 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
     const oldService = revision.snapshot.estimate.services[0];
     const services = [{ ...oldService, price: "$700" }];
     await pool.query("UPDATE public.estimates SET services = $2 WHERE id = $1", [estimate.id, JSON.stringify(services)]);
-    const next = await store.prepareRevision({
+    const nextInput = {
       ...createEstimateRevision({ ...estimate, services }, fakeBranding), estimateId: estimate.id,
       rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION,
-    }, time);
+    };
+    const unlockRowVersion = await readSourceRowVersion();
+    const next = await store.prepareRevision(nextInput, time, unlockRowVersion);
+    assert.ok(next);
     assert.notEqual(next.id, revision.id);
     assert.equal(next.slides[2].key, revision.slides[2].key);
     assert.ok(await store.admitSession(scope, fakeSessionInput(revision.id), time));
@@ -182,6 +215,8 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
     await pool.query("UPDATE public.estimates SET access_code = $2 WHERE id = $1", [estimate.id, estimate.accessCode]);
     assert.equal(await store.admitSession(scope, fakeSessionInput(revision.id), time), null);
     assert.equal((await store.findRevision(estimate.id, next.id))?.gateVersion, 2);
+    assert.equal(await store.prepareRevision(nextInput, time, unlockRowVersion), null);
+    assert.equal((await store.prepareRevision(nextInput, time, await readSourceRowVersion()))?.gateVersion, 2);
   });
 
   it("prunes expired detailed rows and keeps anonymous daily and legacy counts", async () => {
@@ -194,5 +229,10 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
     assert.equal(summary.summary.lifetimeQualifiedOpens, 2);
     assert.equal(summary.summary.legacyOpens, 1);
     assert.deepEqual(summary.perSlide, []);
+    const contextual = (await reports.summary(estimate.id, date, { language: "pt-BR" }, true, afterRetention)).summary;
+    assert.equal(contextual.countBasis, "event_participation");
+    assert.equal(contextual.qualifiedOpens, 0);
+    assert.equal(contextual.referenceClicks, 0);
+    assert.equal(contextual.lifetimeQualifiedOpens, 2);
   });
 });

@@ -14,11 +14,13 @@ import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakeService, f
 const visitorAgent = "Mozilla/5.0 Test Browser";
 
 async function setup(t: TestContext) {
-  let estimate = fakeEstimate();
+  let estimate = { ...fakeEstimate(), analyticsRowVersion: "1" };
   let clock = fakeEstimateDate;
   let prepareCount = 0;
   let failPreparation = false;
   let failAppend = false;
+  let duringBranding: (() => void) | undefined;
+  let adminLookup: (id: string) => Promise<boolean> = async (id) => id === "test-admin";
   const env: NodeJS.ProcessEnv = {
     ESTIMATE_ANALYTICS_ENABLED: "true", ESTIMATE_ANALYTICS_ESTIMATE_IDS: String(estimate.id),
     SESSION_SECRET: "fake-signed-grant-secret-only-for-route-tests", NODE_ENV: "production",
@@ -27,9 +29,10 @@ async function setup(t: TestContext) {
   const legacy: Array<{ id: number; ip?: string }> = [];
   const recorded: EstimateAnalyticsBatch[] = [];
   const store: EstimateAnalyticsStore = {
-    async prepareRevision(input: RevisionInput, now: Date) {
+    async prepareRevision(input: RevisionInput, now: Date, sourceRowVersion: string) {
       prepareCount++;
       if (failPreparation) throw new Error("test store unavailable");
+      if (sourceRowVersion !== estimate.analyticsRowVersion) return null;
       const existing = revisions.get(input.contentHash);
       if (existing) return existing;
       const row = { ...input, id: randomUUID(), gateVersion: 0, createdAt: now };
@@ -68,8 +71,8 @@ async function setup(t: TestContext) {
   });
   const now = () => clock;
   const access = createEstimateAnalyticsAccess({
-    store, findEstimate: lookup, branding: async () => fakeBranding,
-    isAdmin: async (id) => id === "test-admin", env: () => env, now,
+    store, findEstimate: lookup, branding: async () => { duringBranding?.(); return fakeBranding; },
+    isAdmin: (id) => adminLookup(id), env: () => env, now,
   });
   registerEstimatesRoutes(app, access);
   registerEstimateAnalyticsWrites(app, { store, access, env: () => env, now, throttle: () => false });
@@ -95,12 +98,16 @@ async function setup(t: TestContext) {
   return {
     get, post, env, legacy, recorded, getPrepareCount: () => prepareCount,
     adminGet: (suffix = "") => fetch(`${origin}/api/estimates/${estimate.id}/analytics${suffix}`),
-    setEstimate: (patch: Partial<typeof estimate>) => { estimate = { ...estimate, ...patch }; },
+    setEstimate: (patch: Partial<typeof estimate>) => {
+      estimate = { ...estimate, ...patch, analyticsRowVersion: String(Number(estimate.analyticsRowVersion) + 1) };
+    },
+    duringBranding: (callback?: () => void) => { duringBranding = callback; },
+    setAdminLookup: (lookup: typeof adminLookup) => { adminLookup = lookup; },
     setClock: (value: Date) => { clock = value; },
     failPreparation: () => { failPreparation = true; },
     failAppend: () => { failAppend = true; },
     rotateGate: (value: string) => {
-      estimate = { ...estimate, accessCode: value, updatedAt: new Date(estimate.updatedAt!.getTime() + 1) };
+      estimate = { ...estimate, accessCode: value, analyticsRowVersion: String(Number(estimate.analyticsRowVersion) + 1) };
       for (const row of revisions.values()) row.gateVersion++;
     },
   };
@@ -124,7 +131,9 @@ test("gated quotes issue only scoped claims after unlock and preserve separate r
   assert.equal(api.getPrepareCount(), 0);
 
   const unlocked = await api.post("/verify-code", { code: "demo-only" });
-  const first = (await unlocked.json()).analytics as EstimateAnalyticsDescriptor;
+  const payload = await unlocked.json();
+  assert.equal("analyticsRowVersion" in payload, false);
+  const first = payload.analytics as EstimateAnalyticsDescriptor;
   assert.ok(first.copy.en.about);
   assert.equal(first.branding.companyName, fakeBranding.companyName);
   const firstCookie = cookie(unlocked, "estimate_grant_");
@@ -164,6 +173,65 @@ test("gated quotes issue only scoped claims after unlock and preserve separate r
   api.env.ESTIMATE_ANALYTICS_ENABLED = "true";
   assert.equal((await api.post("/analytics/session", input, { Cookie: firstCookie.pair })).status, 204);
   assert.equal((await api.post("/view", {}, { Cookie: legacyCookie.pair })).status, 204);
+});
+
+test("a gate cycle during branding cannot turn an old unlock into a fresh grant", async (t) => {
+  const api = await setup(t);
+  const first = await api.post("/verify-code", { code: "demo-only" });
+  const { analytics: before } = await first.json() as { analytics: EstimateAnalyticsDescriptor };
+  api.duringBranding(() => {
+    api.rotateGate("temporary-test-code");
+    api.rotateGate("demo-only");
+  });
+  const stale = await api.post("/verify-code", { code: "demo-only" });
+  assert.equal(stale.status, 200);
+  assert.equal("analytics" in await stale.json(), false);
+  assert.equal(stale.headers.getSetCookie().some((header) => header.startsWith("estimate_grant_")), false);
+  const staleLegacy = cookie(stale, "estimate_legacy_unlock=");
+  assert.equal((await api.post("/view", {}, { Cookie: staleLegacy.pair })).status, 204);
+  assert.equal((await api.post("/analytics/session", fakeSessionInput(before.revisionId), {
+    Cookie: cookie(first, "estimate_grant_").pair,
+  })).status, 204);
+  api.duringBranding();
+  const fresh = await api.post("/verify-code", { code: "demo-only" });
+  assert.equal((await fresh.json()).analytics.revisionId, before.revisionId);
+  assert.equal((await api.post("/analytics/session", fakeSessionInput(before.revisionId), {
+    Cookie: cookie(fresh, "estimate_grant_").pair,
+  })).status, 200);
+});
+
+test("a stalled admin lookup cannot hold up a successful unlock or set late proof cookies", { timeout: 5_000 }, async (t) => {
+  const api = await setup(t);
+  let finishLookup!: (admin: boolean) => void;
+  api.setAdminLookup(() => new Promise((resolve) => { finishLookup = resolve; }));
+  const unlocked = await api.post("/verify-code", { code: "demo-only" }, { "x-test-admin": "1" });
+  assert.equal(unlocked.status, 200);
+  assert.equal("analytics" in await unlocked.json(), false);
+  assert.equal(unlocked.headers.getSetCookie().length, 0);
+  finishLookup(false);
+  assert.equal(api.getPrepareCount(), 0);
+});
+
+test("case aliases use the same UUIDs for session authorization and event deduplication", async (t) => {
+  const api = await setup(t);
+  const unlocked = await api.post("/verify-code", { code: "demo-only" });
+  const descriptor = (await unlocked.json()).analytics as EstimateAnalyticsDescriptor;
+  const headers = { Cookie: cookie(unlocked, "estimate_grant_").pair };
+  const input = fakeSessionInput(descriptor.revisionId.toUpperCase());
+  const start = await api.post("/analytics/session", {
+    ...input, clientSessionId: input.clientSessionId.toUpperCase(), browserId: input.browserId.toUpperCase(),
+  }, headers);
+  assert.equal(start.status, 200);
+  const { sessionId } = await start.json() as { sessionId: string };
+  const event = fakeEvent("slide_enter", 2_000, {}, descriptor.slides[2].key);
+  const response = await api.post("/analytics/events", {
+    schemaVersion: 1, sessionId: sessionId.toUpperCase(), revisionId: descriptor.revisionId.toUpperCase(),
+    events: [event, { ...event, id: event.id.toUpperCase(), slideKey: "service:" + event.slideKey.slice(8).toUpperCase() }],
+  }, headers);
+  assert.equal(response.status, 200);
+  assert.deepEqual(api.recorded[0], {
+    schemaVersion: 1, sessionId, revisionId: descriptor.revisionId, events: [event, event],
+  });
 });
 
 test("all analytics read routes require admin authentication before touching reports", async (t) => {

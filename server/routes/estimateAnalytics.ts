@@ -2,7 +2,7 @@ import type { Express, Request, Response } from "express";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
-  ESTIMATE_ANALYTICS_MAX_BATCH_BYTES, ESTIMATE_ANALYTICS_RENDERER_VERSION, analyticsDeviceSchema, analyticsLanguageSchema,
+  ESTIMATE_ANALYTICS_MAX_BATCH_BYTES, ESTIMATE_ANALYTICS_RENDERER_VERSION, analyticsDeviceSchema, analyticsLanguageSchema, analyticsUuidSchema,
   estimateAnalyticsBatchSchema, estimateAnalyticsSessionSchema, estimateAnalyticsSlideKeySchema,
 } from "#shared/estimate-analytics.js";
 import { companySettings, users } from "#shared/schema.js";
@@ -40,7 +40,7 @@ export const estimateAnalyticsAccess = createEstimateAnalyticsAccess({
 const querySchema = z.object({
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
-  revisionId: z.uuid().optional(),
+  revisionId: analyticsUuidSchema.optional(),
   language: analyticsLanguageSchema.optional(),
   device: analyticsDeviceSchema.optional(),
   viewportWidth: z.coerce.number().int().min(1).max(8192).optional(),
@@ -152,7 +152,7 @@ export function registerEstimateAnalyticsReads(app: Express) {
   });
   app.get(`${path}/revisions/:revisionId`, requireAdmin, async (req, res) => {
     const id = estimateIdFrom(req);
-    const revisionId = z.uuid().safeParse(routeParam(req, "revisionId"));
+    const revisionId = analyticsUuidSchema.safeParse(routeParam(req, "revisionId"));
     if (!id || !revisionId.success) return res.status(400).json({ message: "Invalid estimate revision" });
     if (!analyticsEnabledForEstimate(id)) return res.sendStatus(404);
     try {

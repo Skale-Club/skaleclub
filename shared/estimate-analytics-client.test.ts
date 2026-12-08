@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AnalyticsQueue, ReadingClock, projectAnalyticsPoint } from '../client/src/lib/estimate-analytics.js';
+import { AnalyticsQueue, ReadingClock, includeCanonicalOpen, projectAnalyticsPoint } from '../client/src/lib/estimate-analytics.js';
 import type { EstimateAnalyticsEvent } from './estimate-analytics.js';
 
 const event = (id: number): EstimateAnalyticsEvent => ({
@@ -38,9 +38,18 @@ test('an offline visit cannot grow its queue indefinitely or produce over-size e
   const queue = new AnalyticsQueue();
   for (let i = 0; i < 300; i++) queue.push(event(i));
   assert.equal(queue.size, 200);
-  assert.equal(queue.beaconEvents().length, 8);
+  assert.equal(queue.beaconEvents().length, 9);
   assert.ok(queue.beaconEvents().every(batch => batch.length <= 25));
   assert.equal(queue.beaconEvents()[0][0].id, event(0).id);
+});
+
+test('later independently delivered batches carry the identical canonical open without exceeding the envelope', () => {
+  const open = event(1);
+  const samples = Array.from({ length: 24 }, (_, index) => ({ ...event(index + 2), type: 'slide_enter' as const }));
+  const carried = includeCanonicalOpen(samples, open);
+  assert.equal(carried.length, 25);
+  assert.equal(carried[0], open);
+  assert.equal(includeCanonicalOpen(carried, open), carried);
 });
 
 test('click projection keeps document-relative coordinates when a snapshot is scaled', () => {

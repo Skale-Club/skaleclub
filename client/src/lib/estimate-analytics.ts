@@ -2,6 +2,7 @@ import type { EstimateAnalyticsEvent, EstimateAnalyticsSessionResponse } from '@
 
 export const ANALYTICS_IDLE_MS = 60_000;
 export const ANALYTICS_MAX_QUEUE = 200;
+const TRANSPORT_BATCH_SIZE = 24; // Reserve one slot for the canonical open on every request.
 
 /** Integrate the preceding state, closing an idle interval before fresh input. */
 export class ReadingClock {
@@ -34,7 +35,7 @@ export class AnalyticsQueue {
     if (this.stopped) return null;
     if (this.inFlight) return this.inFlight;
     if (!this.pending.length) return null;
-    this.inFlight = { events: this.pending.splice(0, 25), attempts: 0 };
+    this.inFlight = { events: this.pending.splice(0, TRANSPORT_BATCH_SIZE), attempts: 0 };
     return this.inFlight;
   }
   acknowledge(batch: PendingAnalyticsBatch) {
@@ -48,10 +49,15 @@ export class AnalyticsQueue {
   beaconEvents(): EstimateAnalyticsEvent[][] {
     const all = [...(this.inFlight?.events ?? []), ...this.pending];
     const chunks: EstimateAnalyticsEvent[][] = [];
-    for (let i = 0; i < Math.min(all.length, ANALYTICS_MAX_QUEUE); i += 25) chunks.push(all.slice(i, i + 25));
+    for (let i = 0; i < Math.min(all.length, ANALYTICS_MAX_QUEUE); i += TRANSPORT_BATCH_SIZE) chunks.push(all.slice(i, i + TRANSPORT_BATCH_SIZE));
     return chunks;
   }
   get size() { return this.pending.length + (this.inFlight?.events.length ?? 0); }
+}
+
+/** Any independently delivered batch can qualify the visit before its samples. */
+export function includeCanonicalOpen(events: EstimateAnalyticsEvent[], open: EstimateAnalyticsEvent | undefined) {
+  return open && !events.some(event => event.id === open.id) ? [open, ...events] : events;
 }
 
 export function isAnalyticsSession(value: unknown): value is EstimateAnalyticsSessionResponse {

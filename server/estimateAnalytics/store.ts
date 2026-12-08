@@ -31,7 +31,7 @@ export interface GrantScope {
 }
 
 export interface EstimateAnalyticsStore {
-  prepareRevision(input: RevisionInput, now: Date): Promise<EstimateAnalyticsRevision>;
+  prepareRevision(input: RevisionInput, now: Date, sourceRowVersion: string): Promise<EstimateAnalyticsRevision | null>;
   findRevision(estimateId: number, revisionId: string): Promise<EstimateAnalyticsRevision | null>;
   admitSession(scope: GrantScope, input: EstimateAnalyticsSessionInput, now: Date): Promise<EstimateAnalyticsSessionResponse | null>;
   appendBatch(scope: GrantScope, input: EstimateAnalyticsBatch, now: Date): Promise<EstimateAnalyticsEventResponse | null>;

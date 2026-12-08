@@ -45,7 +45,7 @@ export type EstimateComparison = z.infer<typeof estimateComparisonSchema>;
 
 export const catalogServiceItemSchema = z.object({
   type: z.literal("catalog"),
-  trackingId: z.uuid().optional(),
+  trackingId: z.uuid().transform((value) => value.toLowerCase()).optional(),
   sourceId: z.number().int().positive(),
   title: z.string().min(1),
   titlePt: z.string().optional(),
@@ -66,7 +66,7 @@ export const catalogServiceItemSchema = z.object({
 
 export const customServiceItemSchema = z.object({
   type: z.literal("custom"),
-  trackingId: z.uuid().optional(),
+  trackingId: z.uuid().transform((value) => value.toLowerCase()).optional(),
   title: z.string().min(1),
   titlePt: z.string().optional(),
   subtitle: z.string().max(100).optional(),

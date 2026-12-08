@@ -26,6 +26,7 @@ export function EstimateAnalyticsMap(props: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [body, setBody] = useState<HTMLElement | null>(null);
   const [size, setSize] = useState({ available: 600, content: height });
+  const [drawn, setDrawn] = useState(0);
   const slide = revision.slides.find(item => item.key === slideKey);
   const supported = revision.rendererVersion === ESTIMATE_ANALYTICS_RENDERER_VERSION;
   const scale = Math.min(1, size.available / width);
@@ -60,7 +61,9 @@ export function EstimateAnalyticsMap(props: MapProps) {
     if (!ctx) return;
     ctx.clearRect(0, 0, w, h);
     if (mode === 'clicks') {
-      for (const point of points) {
+      const compatible = points.filter(point => Math.abs(point.contentWidth - root.clientWidth) <= 1 && Math.abs(point.contentHeight - root.scrollHeight) <= 2);
+      setDrawn(compatible.length);
+      for (const point of compatible) {
         const { x, y } = projectAnalyticsPoint(point, w, h);
         const radius = Math.max(8, 22 * w / width);
         const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
@@ -110,16 +113,17 @@ export function EstimateAnalyticsMap(props: MapProps) {
   const branding = { ...revision.snapshot.branding, companyName: revision.snapshot.branding.companyName ?? 'Skale Club' };
   return (
     <div ref={container} className="w-full min-w-0" data-testid="estimate-analytics-map">
-      <div className="relative overflow-hidden rounded-lg border bg-zinc-950" style={{ height: size.content * scale, maxWidth: width * scale }}>
+      {mode === 'clicks' && <p className="mb-2 text-xs text-muted-foreground">{copy.compatibleClicks}: {drawn} / {points.length}{drawn < points.length ? ` · ${copy.geometryMismatch}` : ''}</p>}
+      <div className="relative overflow-hidden rounded-lg border bg-zinc-950" style={{ height: height * scale, maxWidth: width * scale }}>
         <iframe ref={frame} title={`${copy.slide}: ${language === 'pt-BR' ? slide.titlePt : slide.title}`} sandbox="allow-same-origin" srcDoc="<!doctype html><html><head></head><body></body></html>" onLoad={initialize} tabIndex={-1}
-          className="absolute left-0 top-0 border-0" style={{ width, height: size.content, transform: `scale(${scale})`, transformOrigin: '0 0', pointerEvents: 'none' }} />
+          className="absolute left-0 top-0 border-0" style={{ width, height, transform: `scale(${scale})`, transformOrigin: '0 0' }} />
         {body && createPortal(
-          <div style={{ width, height }} inert>
+          <div style={{ width, height }}><div className="h-full w-full overflow-y-auto overscroll-contain estimate-slide" tabIndex={0} aria-label={copy.archivedSlide}>
             <div ref={surface} data-analytics-surface className="relative min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-24 md:pb-20">
-              <SectionContent index={slide.index} data={data} lang={language} siteSettings={branding} copyOverride={revision.snapshot.copy[language === 'pt-BR' ? 'pt' : 'en']} />
+              <div className="contents" inert><SectionContent index={slide.index} data={data} lang={language} siteSettings={branding} copyOverride={revision.snapshot.copy[language === 'pt-BR' ? 'pt' : 'en']} /></div>
               <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
             </div>
-          </div>, body)}
+          </div></div>, body)}
       </div>
     </div>
   );

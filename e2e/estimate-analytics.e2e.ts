@@ -21,11 +21,11 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
     const revisionId = randomUUID(); const sessionId = randomUUID();
     const events = new Map<string, EstimateAnalyticsEvent>();
     const filters: string[] = [];
-    let legacy = 0; let sessions = 0;
+    let legacy = 0; let sessions = 0; let descriptorEnabled = true;
     const app = express();
     app.use(express.json());
     app.get(`/api/estimates/slug/${estimate.slug}`, (req, res) => res.json({ ...estimate, accessCode: undefined, hasAccessCode: false,
-      ...(!Object.hasOwn(req.query, 'preview') ? { analytics: { schemaVersion: 1, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION, revisionId, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), slides: revision.slides, branding: fakeBranding, copy: revision.snapshot.copy } } : {}) }));
+      ...(!Object.hasOwn(req.query, 'preview') && descriptorEnabled ? { analytics: { schemaVersion: 1, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION, revisionId, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), slides: revision.slides, branding: fakeBranding, copy: revision.snapshot.copy } } : {}) }));
     app.post(`/api/estimates/slug/${estimate.slug}/view`, (_req, res) => { legacy++; res.sendStatus(204); });
     app.post(`/api/estimates/slug/${estimate.slug}/analytics/session`, (req, res) => {
       assert.equal(estimateAnalyticsSessionSchema.safeParse(req.body).success, true);
@@ -42,14 +42,16 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
     const savedRevision = { revisionId, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION, createdAt: new Date().toISOString(), slides: revision.slides };
     app.get(`/api/estimates/${estimate.id}/analytics`, (req, res) => {
       filters.push(req.url);
-      const result: EstimateAnalyticsSummaryResponse = { available: true, range: { from: '2026-12-01', to: '2026-12-07' }, revisions: [savedRevision], perSlide: [reading], summary: { legacyOpens: 7, legacyLastViewedAt: null, qualifiedOpens: 1, lifetimeQualifiedOpens: 1, uniqueVisitors: 1, totalActiveSeconds: 12, lastViewedAt: new Date().toISOString(), referenceClicks: 1, deviceSplit: { mobile: 1, tablet: 0, desktop: 0 }, interest: { level: 'warm', reasons: ['reference_click'] } } };
+      const result: EstimateAnalyticsSummaryResponse = { available: true, range: { from: '2026-12-01', to: '2026-12-07' }, revisions: [savedRevision], perSlide: [reading], summary: { countBasis: req.query.device ? 'event_participation' : 'qualified_opens', legacyOpens: 7, legacyLastViewedAt: null, qualifiedOpens: 1, lifetimeQualifiedOpens: 1, uniqueVisitors: 1, totalActiveSeconds: 12, lastViewedAt: new Date().toISOString(), referenceClicks: 1, deviceSplit: { mobile: 1, tablet: 0, desktop: 0 }, interest: { level: 'warm', reasons: ['reference_click'] } } };
       res.json(result);
     });
     app.get(`/api/estimates/${estimate.id}/analytics/sessions`, (_req, res) => res.json({ sessions: [{ sessionId, visitorLabel: 'Browser abc123', revisionId, openedAt: new Date().toISOString(), lastEventAt: new Date().toISOString(), activeSeconds: 12, device: 'mobile', language: 'en', visitedSlides: 2, referenceClicks: 1 }], nextCursor: null }));
     app.get(`/api/estimates/${estimate.id}/analytics/revisions/${revisionId}`, (_req, res) => res.json({ ...savedRevision, snapshot: revision.snapshot }));
     app.get(`/api/estimates/${estimate.id}/analytics/heatmap`, (req, res) => {
       const selected = req.query.slideKey as string;
-      const result: EstimateAnalyticsHeatmapResponse = { points: [{ slideKey: selected, xPct: 50, yPx: 300, contentWidth: 390, contentHeight: 1000, target: 'body', viewportWidth: 390, viewportHeight: 844, language: 'en' }], sampledCount: 1, totalClicks: 1, attention: [{ ...reading, slideKey: selected }], viewportWidths: [390], viewports: [{ width: 390, height: 844 }] };
+      const click = [...events.values()].find((event): event is Extract<EstimateAnalyticsEvent, { type: 'click' }> => event.type === 'click' && event.slideKey === selected);
+      const points = click ? [{ slideKey: click.slideKey, xPct: click.xPct, yPx: click.yPx, contentWidth: click.contentWidth, contentHeight: click.contentHeight, target: click.target, viewportWidth: click.viewportWidth, viewportHeight: click.viewportHeight, language: click.language }] : [];
+      const result: EstimateAnalyticsHeatmapResponse = { points, sampledCount: points.length, totalClicks: points.length, attention: [{ ...reading, slideKey: selected }], viewportWidths: [390], viewports: [{ width: 390, height: 844 }] };
       res.json(result);
     });
     app.use(harness.app);
@@ -70,8 +72,9 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       await assert.doesNotReject(() => page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.ok(), { timeout: 15_000 }));
       assert.equal([...events.values()].filter(event => event.type === 'open').length, 1);
       assert.equal(legacy, 0, 'a detailed viewer does not also POST a legacy view');
-      await screen.getByRole('heading', { name: 'Archived website scope' }).click();
-      await Promise.all([page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.ok()), page.evaluate(() => window.dispatchEvent(new Event('pagehide')))]);
+      await page.evaluate(() => document.fonts.ready);
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.request().postData()?.includes('"type":"click"') === true && response.ok()), screen.getByRole('heading', { name: 'Archived website scope' }).click()]);
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.request().postData()?.includes('"type":"heartbeat"') === true && response.ok()), page.evaluate(() => window.dispatchEvent(new Event('pagehide')))]);
       assert.ok([...events.values()].some(event => event.type === 'click' && event.slideKey === slideKey));
       assert.ok([...events.values()].some(event => event.type === 'heartbeat'));
       const beforePreview = sessions;
@@ -79,6 +82,20 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       await screen.getByRole('heading', { name: 'We help businesses grow smarter.' }).waitFor();
       assert.equal(sessions, beforePreview);
       assert.equal(legacy, 0);
+
+      // Background revalidation cannot change the counting method of this mount.
+      descriptorEnabled = false;
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/view')), page.goto(`${baseUrl}/e/${estimate.slug}#3`)]);
+      const legacyBeforeRefetch = legacy;
+      descriptorEnabled = true;
+      await Promise.all([page.waitForResponse(response => response.url().endsWith(`/api/estimates/slug/${estimate.slug}`)), page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      })]);
+      assert.equal(sessions, beforePreview, 'a legacy mount stays legacy when a later refetch supplies analytics');
+      assert.equal(legacy, legacyBeforeRefetch);
 
       const admin = await browser.newPage({ viewport: { width: 1440, height: 950 }, extraHTTPHeaders: { 'x-test-admin': '1' } });
       admin.on('pageerror', error => errors.push(error.message));
@@ -98,6 +115,7 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       await archived.getByRole('heading', { name: 'Archived website scope', includeHidden: true }).waitFor();
       assert.equal(await archived.locator('canvas').count(), 1);
       assert.equal(await archived.locator('script').count(), 0);
+      await map.getByText('Drawn / sampled clicks: 1 / 1', { exact: true }).waitFor();
       const counts = { sessions, legacy };
       await panel.getByRole('button', { name: 'Attention', exact: true }).click();
       await panel.getByText('Content: 12s', { exact: false }).waitFor();

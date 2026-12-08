@@ -2432,7 +2432,13 @@ export class DatabaseStorage implements IStorage {
     return estimate;
   }
 
-  async getEstimateBySlug(slug: string): Promise<Estimate | undefined> {
+  async getEstimateBySlug(slug: string, includeRowVersion = false): Promise<(Estimate & { analyticsRowVersion?: string }) | undefined> {
+    if (includeRowVersion) {
+      const [estimate] = await db.select({
+        ...getTableColumns(estimates), analyticsRowVersion: sql<string>`xmin::text`,
+      }).from(estimates).where(eq(estimates.slug, slug));
+      return estimate;
+    }
     const [estimate] = await db.select().from(estimates).where(eq(estimates.slug, slug));
     return estimate;
   }

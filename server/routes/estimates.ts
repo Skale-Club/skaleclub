@@ -69,8 +69,8 @@ function normalizeCustomSlug(slug: string): string {
 // Strips access_code + thumbnail fields from an estimate for client consumption
 // (D-07, RESEARCH pitfall 1). Used for both the public (no-gate) slug response
 // and the post-unlock verify-code response - same shape either way.
-function toPublicEstimate(estimate: Estimate) {
-  const { accessCode, thumbnailUrl, thumbnailSignature, ...publicEstimate } = estimate;
+function toPublicEstimate(estimate: Estimate & { analyticsRowVersion?: string }) {
+  const { accessCode, thumbnailUrl, thumbnailSignature, analyticsRowVersion, ...publicEstimate } = estimate;
   return { ...publicEstimate, hasAccessCode: Boolean(accessCode) };
 }
 
@@ -103,7 +103,7 @@ export function registerEstimatesRoutes(app: Express, analyticsAccess = estimate
   app.get("/api/estimates/slug/:slug", async (req, res) => {
     try {
       res.set("Cache-Control", "private, no-store");
-      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"));
+      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"), true);
       if (!estimate) return res.status(404).json({ message: "Estimate not found" });
       // Gated estimates: enforce the access-code wall server-side (SEC-01). Only
       // minimal, non-confidential metadata needed to render the gate is returned -
@@ -129,7 +129,7 @@ export function registerEstimatesRoutes(app: Express, analyticsAccess = estimate
   app.post("/api/estimates/slug/:slug/view", rateLimitMiddleware({ limit: 10, windowMs: 60_000 }), async (req, res) => {
     try {
       res.set("Cache-Control", "private, no-store");
-      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"));
+      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"), true);
       if (!estimate || !await analyticsAccess.allowLegacy(req, estimate)) return res.sendStatus(204);
       // This compatibility route records unqualified opens only. Never add a
       // corresponding row for an event from the detailed analytics endpoint.
@@ -149,14 +149,13 @@ export function registerEstimatesRoutes(app: Express, analyticsAccess = estimate
         return res.status(429).json({ message: "Too many attempts. Please try again later." });
       }
       const { code } = req.body as { code?: unknown };
-      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"));
+      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"), true);
       if (!estimate) return res.status(404).json({ message: "Estimate not found" });
       // Constant-time comparison (NOT bcrypt: codes must be readable for GHL automation)
       const provided = typeof code === "string" ? code : "";
       if (estimate.accessCode && !isValidAccessCode(estimate.accessCode, provided)) {
         return res.status(401).json({ message: "Incorrect code" });
       }
-      await analyticsAccess.grantLegacyAfterUnlock(req, res, estimate);
       const analytics = await analyticsAccess.prepare(req, res, estimate, true);
       res.json({ success: true, ...toPublicEstimate(estimate), ...(analytics ? { analytics } : {}) });
     } catch (err) {

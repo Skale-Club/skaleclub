@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { ensureVisitorId } from '@/lib/attribution';
-import { AnalyticsQueue, ReadingClock, ANALYTICS_IDLE_MS, isAnalyticsSession } from '@/lib/estimate-analytics';
+import { AnalyticsQueue, ReadingClock, ANALYTICS_IDLE_MS, includeCanonicalOpen, isAnalyticsSession } from '@/lib/estimate-analytics';
 import {
   ESTIMATE_ANALYTICS_OPEN_MS, ESTIMATE_ANALYTICS_RENDERER_VERSION,
   ESTIMATE_ANALYTICS_SCHEMA_VERSION, ESTIMATE_ANALYTICS_SESSION_MS,
@@ -58,6 +58,7 @@ export function useEstimateAnalytics(options: TrackingOptions) {
     let sending = false;
     let retryAt = 0;
     let open = false;
+    let canonicalOpen: EstimateAnalyticsEvent | undefined;
     let qualifiedMs = 0;
     let totalReported = 0;
     let segment: { slideKey: string; language: AnalyticsLanguage; viewportWidth: number; viewportHeight: number } | undefined;
@@ -79,9 +80,13 @@ export function useEstimateAnalytics(options: TrackingOptions) {
       return { id: uuid(), offsetMs: Math.min(ESTIMATE_ANALYTICS_SESSION_MS, Math.max(0, Math.floor(now() - origin))), slideKey: slide.key, language: props.language, ...dimensions() };
     }
     function event(value: EventPayload, at = segment) {
+      if (disposed) return;
       const common = base();
       if (!common) return;
-      queue.push({ ...common, ...at, ...value } as EstimateAnalyticsEvent);
+      const row = { ...common, ...at, ...value } as EstimateAnalyticsEvent;
+      if (row.type === 'open') canonicalOpen = row;
+      queue.push(row);
+      if (queue.size >= 24) void flush();
     }
     function frame() {
       const props = current.current;
@@ -162,6 +167,7 @@ export function useEstimateAnalytics(options: TrackingOptions) {
         drain();
         void flush();
         disposed = true;
+        clearInterval(tickTimer); clearInterval(flushTimer);
       }
     }
     async function flush() {
@@ -173,7 +179,7 @@ export function useEstimateAnalytics(options: TrackingOptions) {
         const response = await fetch(`${endpoint}/events`, {
           method: 'POST', credentials: 'same-origin', signal: controller.signal,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ schemaVersion: ESTIMATE_ANALYTICS_SCHEMA_VERSION, sessionId: session.sessionId, revisionId: descriptor!.revisionId, events: batch.events }),
+          body: JSON.stringify({ schemaVersion: ESTIMATE_ANALYTICS_SCHEMA_VERSION, sessionId: session.sessionId, revisionId: descriptor!.revisionId, events: includeCanonicalOpen(batch.events, canonicalOpen) }),
         });
         if (response.ok) { queue.acknowledge(batch); retryAt = 0; }
         else if (response.status !== 429 && response.status < 500) queue.stop();
@@ -192,8 +198,10 @@ export function useEstimateAnalytics(options: TrackingOptions) {
       sample();
       drain();
       if (!session || !open || queue.stopped) return;
-      for (const events of queue.beaconEvents()) {
-        const body = JSON.stringify({ schemaVersion: ESTIMATE_ANALYTICS_SCHEMA_VERSION, sessionId: session.sessionId, revisionId: descriptor!.revisionId, events });
+      // One small oldest batch only: avoid parallel unload requests reordering
+      // reading intervals. The regular serial fetch path carries the full queue.
+      for (const events of queue.beaconEvents().slice(0, 1)) {
+        const body = JSON.stringify({ schemaVersion: ESTIMATE_ANALYTICS_SCHEMA_VERSION, sessionId: session.sessionId, revisionId: descriptor!.revisionId, events: includeCanonicalOpen(events, canonicalOpen) });
         // Same-origin cookies accompany sendBeacon; retries keep the same IDs.
         try {
           const sent = typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(`${endpoint}/events`, new Blob([body], { type: 'application/json' }));
@@ -201,11 +209,18 @@ export function useEstimateAnalytics(options: TrackingOptions) {
         } catch { /* Final delivery is best-effort and must not interrupt navigation. */ }
       }
     }
-    function activity() { sample(); lastActivity = now(); }
+    function activity() {
+      if (disposed) return;
+      const time = now();
+      // Close an idle interval once; pointer movement otherwise updates a cheap timestamp.
+      if (time >= lastActivity + ANALYTICS_IDLE_MS) sample();
+      lastActivity = time;
+    }
     function visibility() { sample(); if (document.visibilityState === 'hidden') finalFlush(); else lastActivity = now(); }
     function beforePrint() { sample(); if (open) { event({ type: 'print' }); finalFlush(); } printing = true; sample(); }
     function afterPrint() { sample(); printing = false; lastActivity = now(); sample(); }
     function scroll() {
+      if (disposed || printing || document.visibilityState !== 'visible') return;
       activity();
       if (!open || !frame()) return;
       const el = current.current.scrollRef.current;
@@ -218,6 +233,7 @@ export function useEstimateAnalytics(options: TrackingOptions) {
       }
     }
     function click(e: MouseEvent) {
+      if (disposed || printing || document.visibilityState !== 'visible') return;
       activity();
       if (!open || !session) return;
       const surface = frame();
@@ -228,8 +244,13 @@ export function useEstimateAnalytics(options: TrackingOptions) {
       const anchor = e.target.closest('a[href]');
       const target = marked === 'reference' ? 'reference' : marked === 'price' ? 'price'
         : anchor?.getAttribute('href')?.match(/^(?:tel:|mailto:)/i) ? 'contact' : 'body';
-      event({ type: 'click', target, xPct: Math.min(100, Math.max(0, (e.clientX - rect.left) / rect.width * 100)),
-        yPx: Math.min(rect.height, Math.max(0, e.clientY - rect.top)), contentWidth: Math.ceil(rect.width), contentHeight: Math.ceil(rect.height) });
+      // Keyboard activation has no pointer coordinates; use the activated target's centre.
+      const activated = e.target.closest<HTMLElement>('a,button,[data-analytics-target]') ?? e.target;
+      const targetRect = activated.getBoundingClientRect();
+      const x = e.detail === 0 ? targetRect.left + targetRect.width / 2 : e.clientX;
+      const y = e.detail === 0 ? targetRect.top + targetRect.height / 2 : e.clientY;
+      event({ type: 'click', target, xPct: Math.min(100, Math.max(0, (x - rect.left) / rect.width * 100)),
+        yPx: Math.min(rect.height, Math.max(0, y - rect.top)), contentWidth: Math.ceil(rect.width), contentHeight: Math.ceil(rect.height) });
       void flush();
     }
     const activityEvents = ['pointermove', 'pointerdown', 'touchstart', 'keydown'] as const;

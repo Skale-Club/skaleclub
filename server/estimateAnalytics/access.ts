@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { clearTimeout, setTimeout } from "node:timers";
 import type { Estimate } from "#shared/schema.js";
 import {
   ESTIMATE_ANALYTICS_RENDERER_VERSION, ESTIMATE_ANALYTICS_SCHEMA_VERSION, ESTIMATE_ANALYTICS_SESSION_MS,
@@ -13,6 +14,7 @@ import {
 import type { EstimateAnalyticsStore, GrantScope } from "./store.js";
 
 const PREPARATION_BUDGET_MS = 1_250;
+type EstimateRead = Estimate & { analyticsRowVersion?: string };
 
 export interface EstimateAnalyticsAccessDependencies {
   store: EstimateAnalyticsStore;
@@ -40,28 +42,37 @@ export function createEstimateAnalyticsAccess(deps: EstimateAnalyticsAccessDepen
     });
   }
 
-  function legacyGateHash(secret: string, estimate: Estimate) {
-    return analyticsGateHash(secret, estimate.id, JSON.stringify([estimate.accessCode, estimate.updatedAt?.toISOString()]));
+  function legacyGateHash(secret: string, estimate: EstimateRead) {
+    return analyticsGateHash(secret, estimate.id, JSON.stringify([estimate.accessCode, estimate.analyticsRowVersion]));
   }
 
-  async function prepare(req: Request, res: Response, estimate: Estimate, gateVerified = false): Promise<EstimateAnalyticsDescriptor | undefined> {
+  async function prepare(req: Request, res: Response, estimate: EstimateRead, gateVerified = false): Promise<EstimateAnalyticsDescriptor | undefined> {
     const settings = env();
-    if ((estimate.accessCode && !gateVerified) || !analyticsEnabledForEstimate(estimate.id, settings)) return;
+    const secret = settings.SESSION_SECRET;
+    const rowVersion = estimate.analyticsRowVersion;
+    if (!secret || !rowVersion || (estimate.accessCode && !gateVerified)) return;
+    const legacy = gateVerified && Boolean(estimate.accessCode);
+    const detailed = analyticsEnabledForEstimate(estimate.id, settings);
+    if (!legacy && !detailed) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, PREPARATION_BUDGET_MS); });
     try {
-      const revision = await Promise.race([
-        (async () => {
-          if (await excluded(req)) return;
-          return deps.store.prepareRevision({
-            estimateId: estimate.id, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION,
-            ...createEstimateRevision(estimate, await deps.branding()),
-          }, now());
-        })(),
-        new Promise<undefined>((resolve) => { timer = setTimeout(resolve, PREPARATION_BUDGET_MS); }),
-      ]);
+      if (await Promise.race([excluded(req), timeout]) !== false) return;
+      // Older cached viewers still record legacy opens after a successful unlock.
+      if (legacy) setGrantCookie(res, estimate.slug, secret, {
+        estimateId: estimate.id, revisionId: null, gateVersion: 0,
+        gateHash: legacyGateHash(secret, estimate),
+        expiresAt: now().getTime() + 60_000,
+      });
+      if (!detailed) return;
+      const branding = await Promise.race([deps.branding(), timeout]);
+      if (!branding) return;
+      const revision = await Promise.race([deps.store.prepareRevision({
+        estimateId: estimate.id, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION,
+        ...createEstimateRevision(estimate, branding),
+      }, now(), rowVersion), timeout]);
       if (!revision) return;
       const expiresAt = now().getTime() + ESTIMATE_ANALYTICS_SESSION_MS;
-      const secret = settings.SESSION_SECRET!;
       setGrantCookie(res, estimate.slug, secret, {
         estimateId: estimate.id, revisionId: revision.id,
         gateHash: analyticsGateHash(secret, estimate.id, estimate.accessCode),
@@ -84,23 +95,7 @@ export function createEstimateAnalyticsAccess(deps: EstimateAnalyticsAccessDepen
     }
   }
 
-  /** Compatibility for the existing gated viewer while older bundles remain cached. */
-  async function grantLegacyAfterUnlock(req: Request, res: Response, estimate: Estimate): Promise<void> {
-    const secret = env().SESSION_SECRET;
-    if (!secret || !estimate.accessCode) return;
-    try {
-      if (await excluded(req)) return;
-      setGrantCookie(res, estimate.slug, secret, {
-        estimateId: estimate.id, revisionId: null, gateVersion: 0,
-        gateHash: legacyGateHash(secret, estimate),
-        expiresAt: now().getTime() + 60_000,
-      });
-    } catch {
-      // The access-code response is independent of view-count availability.
-    }
-  }
-
-  async function allowLegacy(req: Request, estimate: Estimate): Promise<boolean> {
+  async function allowLegacy(req: Request, estimate: EstimateRead): Promise<boolean> {
     if (await excluded(req)) return false;
     if (!estimate.accessCode) return true;
     const secret = env().SESSION_SECRET;
@@ -123,5 +118,5 @@ export function createEstimateAnalyticsAccess(deps: EstimateAnalyticsAccessDepen
     return { estimateId: estimate.id, revisionId, gateVersion: grant.gateVersion, expiresAt: grant.expiresAt, gateMatches };
   }
 
-  return { prepare, grantLegacyAfterUnlock, allowLegacy, authenticate };
+  return { prepare, allowLegacy, authenticate };
 }

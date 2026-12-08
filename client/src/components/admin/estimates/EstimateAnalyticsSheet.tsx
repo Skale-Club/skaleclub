@@ -7,6 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { formatReadingTime } from '@/lib/estimate-analytics';
 import type { EstimateWithStats } from '@shared/schema';
 import type { AnalyticsLanguage, EstimateAnalyticsSummaryResponse, EstimateAnalyticsSessionsResponse, EstimateAnalyticsHeatmapResponse, EstimateAnalyticsRevisionResponse } from '@shared/estimate-analytics';
+import { ESTIMATE_ANALYTICS_RENDERER_VERSION } from '@shared/estimate-analytics';
 import { analyticsCopy } from './analytics-copy';
 import { EstimateAnalyticsMap } from './EstimateAnalyticsMap';
 
@@ -45,10 +46,11 @@ export default function EstimateAnalyticsSheet({ estimate, onClose }: { estimate
   const available = summary.data?.available === true;
   const revisions = summary.data?.revisions ?? [];
   const mapRevisionId = revisionId || revisions[0]?.revisionId;
+  const mapSupported = revisions.find(revision => revision.revisionId === mapRevisionId)?.rendererVersion === ESTIMATE_ANALYTICS_RENDERER_VERSION;
   const mapLanguage: AnalyticsLanguage = language === 'pt-BR' || (!language && locale === 'pt') ? 'pt-BR' : 'en';
   const mapParams = new URLSearchParams({ ...dates, ...(device ? { device } : {}), language: mapLanguage, revisionId: mapRevisionId ?? '', slideKey }).toString();
-  const inventory = useQuery({ queryKey: ['estimate-analytics-map-layouts', estimate.id, mapParams, generation], queryFn: () => read<EstimateAnalyticsHeatmapResponse>(`${base}/heatmap?${mapParams}`), enabled: available && tab === 'maps' && !!mapRevisionId });
-  const snapshot = useQuery({ queryKey: ['estimate-analytics-revision', estimate.id, mapRevisionId], queryFn: () => read<EstimateAnalyticsRevisionResponse>(`${base}/revisions/${mapRevisionId}`), enabled: available && tab === 'maps' && !!mapRevisionId, staleTime: Infinity });
+  const inventory = useQuery({ queryKey: ['estimate-analytics-map-layouts', estimate.id, mapParams, generation], queryFn: () => read<EstimateAnalyticsHeatmapResponse>(`${base}/heatmap?${mapParams}`), enabled: available && tab === 'maps' && !!mapRevisionId && mapSupported });
+  const snapshot = useQuery({ queryKey: ['estimate-analytics-revision', estimate.id, mapRevisionId], queryFn: () => read<EstimateAnalyticsRevisionResponse>(`${base}/revisions/${mapRevisionId}`), enabled: available && tab === 'maps' && !!mapRevisionId && mapSupported, staleTime: Infinity });
   const visits = useInfiniteQuery({ queryKey: ['estimate-analytics-visits', estimate.id, params, generation], initialPageParam: '',
     queryFn: ({ pageParam }) => read<EstimateAnalyticsSessionsResponse>(`${base}/sessions?${params}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`),
     getNextPageParam: page => page.nextCursor ?? undefined, enabled: available && tab === 'visits' });
@@ -78,7 +80,7 @@ export default function EstimateAnalyticsSheet({ estimate, onClose }: { estimate
         <Filter label={t.days} value={days} onChange={setDays}>{['7', '30', '90'].map(value => <option key={value} value={value}>{value} {t.days}</option>)}</Filter>
         <Filter label={t.device} value={device} onChange={setDevice}><option value="">{t.all}</option>{(['mobile', 'tablet', 'desktop'] as const).map(value => <option key={value} value={value}>{t[value]}</option>)}</Filter>
         <Filter label={t.language} value={language} onChange={setLanguage}><option value="">{t.all}</option><option value="en">English</option><option value="pt-BR">Português</option></Filter>
-        <Filter label={t.revision} value={revisionId} onChange={value => { setRevisionId(value); setSlideKey('cover'); }}><option value="">{t.all}</option>{revisions.map((revision, index) => <option key={revision.revisionId} value={revision.revisionId}>v{revisions.length - index} · {new Date(revision.createdAt).toLocaleDateString()}</option>)}</Filter>
+        <Filter label={t.revision} value={revisionId} onChange={value => { setRevisionId(value); setSlideKey('cover'); }}><option value="">{t.all}</option>{revisions.map(revision => <option key={revision.revisionId} value={revision.revisionId}>{revision.revisionId.slice(0, 8)} · {new Date(revision.createdAt).toLocaleDateString()}</option>)}</Filter>
         <Button variant="outline" className="self-end gap-2" onClick={() => setGeneration(value => value + 1)}><RefreshCw className="h-4 w-4" />{t.refresh}</Button>
       </div>
       <div className="flex gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label={t.title}>{(['overview', 'visits', 'maps'] as const).map(value => <Button key={value} role="tab" aria-selected={tab === value} variant={tab === value ? 'secondary' : 'ghost'} onClick={() => setTab(value)} className="flex-1">{t[value]}</Button>)}</div>
@@ -86,13 +88,14 @@ export default function EstimateAnalyticsSheet({ estimate, onClose }: { estimate
         {!available && <p className="rounded-lg border bg-muted/30 p-4 text-sm">{t.disabled}</p>}
         {tab === 'overview' && <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[
-            { label: t.opens, value: number(data.qualifiedOpens), icon: Eye },
+            { label: data.countBasis === 'event_participation' ? t.contextVisits : t.opens, value: number(data.qualifiedOpens), icon: Eye },
             { label: t.browsers, value: number(data.uniqueVisitors), icon: Users },
             { label: t.reading, value: time(data.totalActiveSeconds), icon: Timer },
             { label: t.references, value: number(data.referenceClicks), icon: MousePointer2 },
           ].map(item => <div key={item.label} className="rounded-xl border p-4"><item.icon className="mb-3 h-4 w-4 text-muted-foreground" /><p className="text-2xl font-semibold tabular-nums">{available ? item.value : '—'}</p><p className="mt-1 text-xs text-muted-foreground">{item.label}</p></div>)}</div>
           <p className="text-xs text-muted-foreground">{t.qualification}</p>
-          <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg border p-3 text-sm"><p className="text-muted-foreground">{t.last}</p><p className="mt-1">{date(data.lastViewedAt)}</p></div><div className="rounded-lg border p-3 text-sm"><p className="text-muted-foreground">{t.lifetime}</p><p className="mt-1">{number(data.lifetimeQualifiedOpens)}</p></div><div className="rounded-lg border p-3 text-sm"><p className="text-muted-foreground">{t.legacy}</p><p className="mt-1">{number(data.legacyOpens)}</p></div></div>
+          {data.countBasis === 'event_participation' && <p className="text-xs text-muted-foreground">{t.contextNote}</p>}
+          <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg border p-3 text-sm"><p className="text-muted-foreground">{t.last}</p><p className="mt-1">{date(data.lastViewedAt)}</p></div><div className="rounded-lg border p-3 text-sm"><p className="text-muted-foreground">{t.lifetime}</p><p className="mt-1">{available ? number(data.lifetimeQualifiedOpens) : '—'}</p></div><div className="rounded-lg border p-3 text-sm"><p className="text-muted-foreground">{t.legacy}</p><p className="mt-1">{number(data.legacyOpens)}</p><p className="mt-1 text-xs text-muted-foreground">{date(data.legacyLastViewedAt)}</p></div></div>
           <p className="text-xs text-muted-foreground">{t.legacyNote}</p>
           {available && <><div className="rounded-xl border p-4"><h3 className="flex items-center gap-2 font-medium"><Activity className="h-4 w-4" />{t.interest}: {t[data.interest.level]}</h3><ul className="mt-2 flex flex-wrap gap-2">{data.interest.reasons.map(reason => <li key={reason} className="rounded-full bg-muted px-2 py-1 text-xs">{t[reason]}</li>)}</ul></div>
             <div className="flex flex-wrap gap-4 text-sm">{(['mobile', 'tablet', 'desktop'] as const).map(value => <p key={value}>{t[value]}: <strong>{number(data.deviceSplit[value])}</strong></p>)}</div>
@@ -106,13 +109,13 @@ export default function EstimateAnalyticsSheet({ estimate, onClose }: { estimate
         {available && tab === 'maps' && <section className="space-y-4">
           <p className="text-xs text-muted-foreground">{t.mapsVersion} {t.mapNote}</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Filter label={t.revision} value={mapRevisionId ?? ''} onChange={value => { setRevisionId(value); setSlideKey('cover'); }}>{revisions.map((revision, index) => <option key={revision.revisionId} value={revision.revisionId}>v{revisions.length - index}</option>)}</Filter>
+            <Filter label={t.revision} value={mapRevisionId ?? ''} onChange={value => { setRevisionId(value); setSlideKey('cover'); }}>{revisions.map(revision => <option key={revision.revisionId} value={revision.revisionId}>{revision.revisionId.slice(0, 8)}</option>)}</Filter>
             <Filter label={t.slide} value={slideKey} onChange={setSlideKey}>{revisions.find(rev => rev.revisionId === mapRevisionId)?.slides.map(slide => <option key={slide.key} value={slide.key}>{locale === 'pt' ? slide.titlePt : slide.title}</option>)}</Filter>
             <Filter label={t.language} value={mapLanguage} onChange={setLanguage}><option value="en">English</option><option value="pt-BR">Português</option></Filter>
             <Filter label={t.viewport} value={selectedLayout} onChange={setViewport}>{(layouts.length ? layouts : [selectedLayout]).map(layout => <option key={layout} value={layout}>{layout}</option>)}</Filter>
           </div>
           <div className="flex gap-2"><Button size="sm" variant={mapMode === 'clicks' ? 'default' : 'outline'} onClick={() => setMapMode('clicks')}>{t.clicks}</Button><Button size="sm" variant={mapMode === 'attention' ? 'default' : 'outline'} onClick={() => setMapMode('attention')}>{t.attention}</Button></div>
-          {snapshot.isError || heatmap.isError || inventory.isError ? <p role="alert">{t.snapshotError}</p> : snapshot.isPending || heatmap.isPending || inventory.isPending ? <p role="status">{t.loading}</p> : snapshot.data && heatmap.data && <>
+          {!mapRevisionId ? <p>{t.noMap}</p> : !mapSupported ? <p>{t.unsupported}</p> : snapshot.isError || heatmap.isError || inventory.isError ? <p role="alert">{t.snapshotError}</p> : snapshot.isPending || heatmap.isPending || inventory.isPending ? <p role="status">{t.loading}</p> : snapshot.data && heatmap.data && <>
             <p className="text-xs text-muted-foreground">{t.sampled}: {number(points.length)} / {number(heatmap.data.totalClicks)}{mapMode === 'attention' && ` · ${t.attentionNote}`}</p>
             {mapMode === 'clicks' && !points.length && <p className="text-sm text-muted-foreground">{t.noClicks}</p>}
             <EstimateAnalyticsMap key={`${mapRevisionId}:${width}:${height}`} revision={snapshot.data} slideKey={slideKey} language={mapLanguage} width={width} height={height} points={points} attention={attention} mode={mapMode} copy={t} />

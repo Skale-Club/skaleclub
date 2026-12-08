@@ -68,18 +68,27 @@ export class PostgresEstimateAnalyticsStore implements EstimateAnalyticsStore {
     }
   }
 
-  async prepareRevision(input: RevisionInput, now: Date): Promise<EstimateAnalyticsRevision> {
-    const result = await this.pool.query<RevisionRow>(`
-      INSERT INTO public.estimate_analytics_revisions (
-        id, estimate_id, content_hash, renderer_version, snapshot, slides, created_at, last_granted_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-      ON CONFLICT (estimate_id, content_hash, renderer_version) DO UPDATE
-        SET last_granted_at = GREATEST(estimate_analytics_revisions.last_granted_at, EXCLUDED.last_granted_at)
-      RETURNING *
-    `, [randomUUID(), input.estimateId, input.contentHash, input.rendererVersion,
-      JSON.stringify(input.snapshot), JSON.stringify(input.slides), now]);
-    return mapRevision(result.rows[0]);
+  async prepareRevision(input: RevisionInput, now: Date, sourceRowVersion: string): Promise<EstimateAnalyticsRevision | null> {
+    return this.transaction(async (client) => {
+      // The caller read this version alongside the proposal and its access code.
+      // The estimate lock serializes proof issuance with the gate-rotation trigger.
+      const current = await client.query(
+        "SELECT id FROM public.estimates WHERE id = $1 AND xmin::text = $2 FOR SHARE",
+        [input.estimateId, sourceRowVersion],
+      );
+      if (!current.rowCount) return null;
+      const { rows } = await client.query<RevisionRow>(`
+        INSERT INTO public.estimate_analytics_revisions (
+          id, estimate_id, content_hash, renderer_version, snapshot, slides, created_at, last_granted_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+        ON CONFLICT (estimate_id, content_hash, renderer_version) DO UPDATE
+          SET last_granted_at = GREATEST(estimate_analytics_revisions.last_granted_at, EXCLUDED.last_granted_at)
+        RETURNING *
+      `, [randomUUID(), input.estimateId, input.contentHash, input.rendererVersion,
+        JSON.stringify(input.snapshot), JSON.stringify(input.slides), now]);
+      return mapRevision(rows[0]);
+    });
   }
 
   async findRevision(estimateId: number, revisionId: string): Promise<EstimateAnalyticsRevision | null> {

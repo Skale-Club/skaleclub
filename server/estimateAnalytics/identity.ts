@@ -60,25 +60,26 @@ export class InvalidServiceTrackingIdError extends Error {
 
 /** Incoming services may keep a known ID or be reconciled by a unique exact match. */
 export function reconcileServiceTrackingIds(previous: EstimateServiceItem[], incoming: EstimateServiceItem[]): EstimateServiceItem[] {
-  const known = new Set(previous.map((service) => service.trackingId));
+  const known = new Set(previous.map((service) => service.trackingId?.toLowerCase()));
   const claimed = new Set<string>();
   const counts = new Map<string, number>();
   const exactPrevious = new Map<string, string | null>();
   for (const service of previous) {
     const hash = serviceFingerprint(service);
-    exactPrevious.set(hash, exactPrevious.has(hash) ? null : (service.trackingId ?? null));
+    exactPrevious.set(hash, exactPrevious.has(hash) ? null : (service.trackingId?.toLowerCase() ?? null));
   }
   for (const service of incoming) {
-    if (service.trackingId) {
-      if (!known.has(service.trackingId) || claimed.has(service.trackingId)) throw new InvalidServiceTrackingIdError();
-      claimed.add(service.trackingId);
+    const trackingId = service.trackingId?.toLowerCase();
+    if (trackingId) {
+      if (!known.has(trackingId) || claimed.has(trackingId)) throw new InvalidServiceTrackingIdError();
+      claimed.add(trackingId);
     } else {
       const hash = serviceFingerprint(service);
       counts.set(hash, (counts.get(hash) ?? 0) + 1);
     }
   }
   return incoming.map((service) => {
-    if (service.trackingId) return service;
+    if (service.trackingId) return { ...service, trackingId: service.trackingId.toLowerCase() };
     const hash = serviceFingerprint(service);
     const matchingId = counts.get(hash) === 1 ? exactPrevious.get(hash) : null;
     const trackingId = matchingId && !claimed.has(matchingId) ? matchingId : randomUUID();
