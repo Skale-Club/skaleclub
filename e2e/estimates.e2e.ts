@@ -194,6 +194,7 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         assert.equal(await screen.getByText("Option 1 of 2", { exact: true }).isVisible(), true);
         assert.equal(await link.getAttribute("href"), `${baseUrl}/reference-demo`);
         assert.equal(await link.getAttribute("target"), "_blank");
+        assert.equal(await link.getByTestId("estimate-reference-kicker").textContent(), "Example website");
         assert.match(await link.getAttribute("rel") ?? "", /\bnoopener\b.*\bnoreferrer\b/);
         const thumbnail = link.locator("img");
         assert.equal(await thumbnail.getAttribute("alt"), "Northside Workshop website preview");

@@ -45,6 +45,7 @@ export function EstimateReferenceCard({ reference, lang }: { reference: Estimate
   const imageUrl = reference.thumbnailUrl ? parseEstimateWebUrl(reference.thumbnailUrl)?.href : undefined;
   const pt = lang === 'pt-BR';
   const action = pt ? 'Ver site' : 'View website';
+  const kicker = pt ? 'Site de exemplo' : 'Example website';
 
   return (
     <a
@@ -73,6 +74,7 @@ export function EstimateReferenceCard({ reference, lang }: { reference: Estimate
         )}
       </div>
       <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+        <p data-testid="estimate-reference-kicker" className="text-[10px] font-semibold uppercase leading-none tracking-[0.14em] text-sky-300/80">{kicker}</p>
         <p className="text-sm font-medium leading-snug text-zinc-200">{title}</p>
         {caption && <p className="text-xs leading-snug text-zinc-400">{caption}</p>}
         <span className="inline-flex items-center gap-1 text-xs text-sky-200 underline underline-offset-2 group-hover:text-white">
