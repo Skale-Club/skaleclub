@@ -37,6 +37,8 @@ Client event IDs survive bounded retries and final beacons. Every independently 
 
 Services use server-assigned UUID `trackingId` values. Ordinary editor and MCP edits/reorders preserve them. Legacy rows get deterministic read-time identities without a bulk rewrite; omitted IDs reconcile only against unique exact matches. Ambiguous matches receive new IDs.
 
+The analytics renderer version is a compatibility contract separate from a shared slide-deck schema version. Increment `ESTIMATE_ANALYTICS_RENDERER_VERSION` when changing proposal layout or static visible copy. Keep the corresponding historical renderer available, or let unsupported versions show semantic totals without coordinate overlays. Do not silently render old coordinates over a new layout. Date filters use UTC calendar days; displayed timestamps follow the admin browser's locale.
+
 The envelope allows only bounded, enumerated fields. It excludes raw IPs, entered values, arbitrary DOM text, access codes and outbound URL query strings. Request IPs are used only in the existing in-memory throttle. Protected snapshots are never granted from gate metadata alone.
 
 ## Server configuration

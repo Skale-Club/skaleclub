@@ -19,6 +19,7 @@ import { brandPageTitle } from '@shared/seoTitle';
 import { parseEstimateWebUrl } from '@shared/estimate-web-url';
 import { ESTIMATE_ANALYTICS_COPY, type EstimateAnalyticsDescriptor } from '@shared/estimate-analytics';
 import { useEstimateAnalytics } from '@/hooks/use-estimate-analytics';
+import { selectAnalyticsCountingMode } from '@/lib/estimate-analytics';
 
 export interface PublicEstimate {
   id: number;
@@ -437,9 +438,12 @@ export default function EstimateViewer() {
     : hasFullEstimateData(data)
       ? data
       : unlockedEstimate ?? undefined;
-  if (content && countingMode.current?.slug !== slug) {
-    countingMode.current = { slug: slug ?? '', mode: content.analytics ? 'detailed' : 'legacy' };
-    hasTrackedView.current = false;
+  if (content) {
+    const selected = selectAnalyticsCountingMode(countingMode.current, slug ?? '', Boolean(content.analytics));
+    if (selected !== countingMode.current) {
+      countingMode.current = selected;
+      hasTrackedView.current = false;
+    }
   }
   // Initial slide is read from the URL hash (1-based, e.g. #3 = slide 3).
   // Falls back to 0 (cover) when hash is missing or invalid. Refresh and

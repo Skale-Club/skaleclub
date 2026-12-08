@@ -4,6 +4,11 @@ export const ANALYTICS_IDLE_MS = 60_000;
 export const ANALYTICS_MAX_QUEUE = 200;
 const TRANSPORT_BATCH_SIZE = 24; // Reserve one slot for the canonical open on every request.
 
+export interface AnalyticsCountingMode { slug: string; mode: 'legacy' | 'detailed' }
+export function selectAnalyticsCountingMode(previous: AnalyticsCountingMode | null, slug: string, hasDescriptor: boolean): AnalyticsCountingMode {
+  return previous?.slug === slug ? previous : { slug, mode: hasDescriptor ? 'detailed' : 'legacy' };
+}
+
 /** Integrate the preceding state, closing an idle interval before fresh input. */
 export class ReadingClock {
   private previous: { at: number; eligible: boolean; activeUntil: number } | undefined;

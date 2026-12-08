@@ -181,8 +181,11 @@ export function useEstimateAnalytics(options: TrackingOptions) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ schemaVersion: ESTIMATE_ANALYTICS_SCHEMA_VERSION, sessionId: session.sessionId, revisionId: descriptor!.revisionId, events: includeCanonicalOpen(batch.events, canonicalOpen) }),
         });
-        if (response.ok) { queue.acknowledge(batch); retryAt = 0; }
-        else if (response.status !== 429 && response.status < 500) queue.stop();
+        if (response.status === 204 || (!response.ok && response.status !== 429 && response.status < 500)) {
+          // The server deliberately excludes this grant/cohort. Stop locally too.
+          queue.stop(); disposed = true;
+          clearInterval(tickTimer); clearInterval(flushTimer); clearTimeout(retryTimer);
+        } else if (response.ok) { queue.acknowledge(batch); retryAt = 0; }
         else throw new Error('Transient collection failure');
       } catch {
         batch.attempts++;

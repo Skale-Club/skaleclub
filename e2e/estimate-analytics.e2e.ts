@@ -21,7 +21,7 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
     const revisionId = randomUUID(); const sessionId = randomUUID();
     const events = new Map<string, EstimateAnalyticsEvent>();
     const filters: string[] = [];
-    let legacy = 0; let sessions = 0; let descriptorEnabled = true;
+    let legacy = 0; let sessions = 0; let descriptorEnabled = true; let excludeEvents = false; let collectionPosts = 0;
     const app = express();
     app.use(express.json());
     app.get(`/api/estimates/slug/${estimate.slug}`, (req, res) => res.json({ ...estimate, accessCode: undefined, hasAccessCode: false,
@@ -33,6 +33,8 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       res.json({ sessionId, startedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     });
     app.post(`/api/estimates/slug/${estimate.slug}/analytics/events`, (req, res) => {
+      collectionPosts++;
+      if (excludeEvents) return res.sendStatus(204);
       const batch = estimateAnalyticsBatchSchema.parse(req.body);
       for (const event of batch.events) events.set(event.id, event);
       res.json({ accepted: batch.events.length, duplicates: 0 });
@@ -88,21 +90,12 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       assert.equal(sessions, beforePreview);
       assert.equal(legacy, 0);
 
-      // Background revalidation cannot change the counting method of this mount.
+      // A descriptor-less proposal keeps its legacy compatibility path.
       descriptorEnabled = false;
       await Promise.all([page.waitForResponse(response => response.url().endsWith('/view')), page.goto(`${baseUrl}/e/${estimate.slug}#3`)]);
-      const legacyBeforeRefetch = legacy;
+      const legacyAfterOpen = legacy;
       descriptorEnabled = true;
-      await Promise.all([page.waitForResponse(response => response.url().endsWith(`/api/estimates/slug/${estimate.slug}`)), page.evaluate(() => {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-        document.dispatchEvent(new Event('visibilitychange'));
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-        document.dispatchEvent(new Event('visibilitychange'));
-      })]);
-      await page.evaluate(() => { window.location.hash = '#1'; });
-      await screen.getByText('Demo Studio', { exact: true }).waitFor();
-      assert.equal(sessions, beforePreview, 'a legacy mount stays legacy when a later refetch supplies analytics');
-      assert.equal(legacy, legacyBeforeRefetch);
+      assert.equal(sessions, beforePreview);
 
       const admin = await browser.newPage({ viewport: { width: 1440, height: 950 }, extraHTTPHeaders: { 'x-test-admin': '1' } });
       admin.on('pageerror', error => errors.push(error.message));
@@ -136,6 +129,12 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       }
       assert.deepEqual(errors, []);
       await admin.close();
+      excludeEvents = true;
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.status() === 204), page.goto(`${baseUrl}/e/${estimate.slug}#3`)]);
+      const stoppedAt = collectionPosts;
+      await page.waitForTimeout(6_000);
+      assert.equal(collectionPosts, stoppedAt, 'a revoked or excluded grant stops browser collection after the first safe no-op');
+      assert.equal(legacy, legacyAfterOpen, 'a rejected detailed grant never falls back to legacy counting');
     } finally { await browser.close(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
   });
 }

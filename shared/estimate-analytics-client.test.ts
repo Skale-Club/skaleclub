@@ -1,11 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AnalyticsQueue, ReadingClock, includeCanonicalOpen, projectAnalyticsPoint } from '../client/src/lib/estimate-analytics.js';
+import { AnalyticsQueue, ReadingClock, includeCanonicalOpen, projectAnalyticsPoint, selectAnalyticsCountingMode } from '../client/src/lib/estimate-analytics.js';
 import type { EstimateAnalyticsEvent } from './estimate-analytics.js';
 
 const event = (id: number): EstimateAnalyticsEvent => ({
   id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
   type: 'open', offsetMs: 2000, slideKey: 'about', language: 'en', viewportWidth: 390, viewportHeight: 844,
+});
+
+test('one proposal mount never switches counters when a descriptor appears or disappears', () => {
+  const legacy = selectAnalyticsCountingMode(null, 'first', false);
+  assert.equal(selectAnalyticsCountingMode(legacy, 'first', true), legacy);
+  const detailed = selectAnalyticsCountingMode(null, 'first', true);
+  assert.equal(selectAnalyticsCountingMode(detailed, 'first', false), detailed);
+  assert.equal(selectAnalyticsCountingMode(detailed, 'second', false).mode, 'legacy');
 });
 
 test('reading closes hidden and idle intervals before a new input, without crediting the gap', () => {
