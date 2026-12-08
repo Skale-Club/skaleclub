@@ -76,7 +76,9 @@ export function useEstimateAnalytics(options: TrackingOptions) {
       const rect = current.current.screenRef.current?.getBoundingClientRect();
       // The 100dvh proposal can differ from innerHeight when mobile toolbars move.
       return {
-        viewportWidth: Math.min(8192, Math.max(1, Math.ceil(rect?.width || innerWidth))),
+        // CSS breakpoints use the layout viewport; click.contentWidth records
+        // the narrower surface when a browser reserves a scrollbar gutter.
+        viewportWidth: Math.min(8192, Math.max(1, innerWidth)),
         viewportHeight: Math.min(8192, Math.max(1, Math.ceil(rect?.height || innerHeight))),
       };
     }

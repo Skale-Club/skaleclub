@@ -61,7 +61,9 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       const selected = req.query.slideKey as string;
       const click = [...events.values()].find((event): event is Extract<EstimateAnalyticsEvent, { type: 'click' }> => event.type === 'click' && event.slideKey === selected);
       const points = click ? [{ slideKey: click.slideKey, xPct: click.xPct, yPx: click.yPx, contentWidth: click.contentWidth, contentHeight: click.contentHeight, target: click.target, viewportWidth: click.viewportWidth, viewportHeight: click.viewportHeight, language: click.language }] : [];
-      const result: EstimateAnalyticsHeatmapResponse = { points, sampledCount: points.length, totalClicks: points.length, attention: [{ ...reading, slideKey: selected }], viewportWidths: [390], viewports: [{ width: 390, height: 844 }] };
+      const contexts = [...events.values()].filter(event => event.slideKey === selected);
+      const viewports = [...new Map(contexts.map(event => [`${event.viewportWidth}:${event.viewportHeight}`, { width: event.viewportWidth, height: event.viewportHeight }])).values()];
+      const result: EstimateAnalyticsHeatmapResponse = { points, sampledCount: points.length, totalClicks: points.length, attention: [{ ...reading, slideKey: selected }], viewportWidths: [...new Set(viewports.map(viewport => viewport.width))], viewports };
       res.json(result);
     });
     app.use(harness.app);
@@ -145,8 +147,12 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       }
       assert.deepEqual(errors, []);
       await admin.close();
+      await page.bringToFront();
+      await page.waitForFunction(() => document.visibilityState === 'visible');
       excludeEvents = true;
-      await Promise.all([page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.status() === 204), page.goto(`${baseUrl}/e/${estimate.slug}#3`)]);
+      // Navigating to the same URL+hash can stay in the existing legacy mount.
+      // A reload deliberately creates the new detailed visit under test.
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.status() === 204), page.reload()]);
       const stoppedAt = collectionPosts;
       await page.waitForTimeout(6_000);
       assert.equal(collectionPosts, stoppedAt, 'a revoked or excluded grant stops browser collection after the first safe no-op');
