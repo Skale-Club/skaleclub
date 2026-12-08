@@ -68,6 +68,11 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       const screen = page.getByTestId('estimate-screen-slide');
       await screen.getByRole('heading', { name: 'Archived website scope' }).waitFor();
       await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-analytics-slide-index]')!).opacity) === 1);
+      await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+      // Cross the normal qualification and flush boundaries while printing.
+      await page.waitForTimeout(5_500);
+      assert.equal([...events.values()].filter(event => event.type === 'open').length, 0, 'print preview is not a qualified reading visit');
+      await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
       // Periodic delivery is the main path; the two-second qualification excludes previews and quick bounces.
       await assert.doesNotReject(() => page.waitForResponse(response => response.url().endsWith('/analytics/events') && response.ok(), { timeout: 15_000 }));
       assert.equal([...events.values()].filter(event => event.type === 'open').length, 1);
@@ -94,6 +99,8 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
         document.dispatchEvent(new Event('visibilitychange'));
       })]);
+      await page.evaluate(() => { window.location.hash = '#1'; });
+      await screen.getByText('Demo Studio', { exact: true }).waitFor();
       assert.equal(sessions, beforePreview, 'a legacy mount stays legacy when a later refetch supplies analytics');
       assert.equal(legacy, legacyBeforeRefetch);
 
