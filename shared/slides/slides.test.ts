@@ -17,7 +17,7 @@ const services: EstimateServiceItem[] = [
     description: "Everything this type of business needs on a website.", descriptionPt: "Tudo o que esse tipo de negócio precisa no site.",
     price: "$600", pricePt: "US$ 600",
     features: ["Your logo and colors.", "Mobile layouts."], featuresPt: ["Seu logo e cores.", "Layout para celular."],
-    reference: { url: "https://example.com/", title: "Example Painters", caption: "Example site", captionPt: "Site de exemplo", thumbnailUrl: "https://cdn.example.com/a.webp" },
+    reference: { url: "https://painters-site.test/", title: "Example Painters", caption: "Example site", captionPt: "Site de exemplo", thumbnailUrl: "https://cdn.painters-site.test/a.webp" },
   },
   {
     type: "catalog", sourceId: 15, order: 1, title: "Custom Website", titlePt: "Website personalizado",
@@ -238,4 +238,13 @@ test("granular ops add, patch, move, duplicate and remove without mutating the i
   assert.deepEqual(removed.slides[1].blocks.map((b) => b.id), ["t2"]);
   assert.throws(() => ops.addBlock(removed, "info", { type: "image", src: "javascript:alert(1)", alt: { en: "x" } }));
   assert.equal(JSON.stringify(start), frozen);
+});
+
+test("placeholder links block a deck until they are replaced", () => {
+  const result = validateDeck(deckWith({
+    id: "m", kind: "media", title: { en: "Work", pt: "Trabalho" },
+    blocks: [{ id: "i", type: "image", src: "https://placehold.co/1200x800?text=Image", alt: { en: "Photo", pt: "Foto" } }],
+  }));
+  assert.ok(result.issues.some((i) => i.code === "invalid_link" && i.path === "slides.0.blocks.0.src"));
+  assert.equal(result.ok, false);
 });

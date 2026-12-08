@@ -102,8 +102,19 @@ function isPrivateAddress(address: string): boolean {
   }
   const v6 = address.toLowerCase();
   if (v6 === "::" || v6 === "::1") return true;
-  if (v6.startsWith("::ffff:")) return isPrivateAddress(v6.slice(7));
-  return /^(fc|fd|fe[89ab])/.test(v6);
+  if (v6.startsWith("::ffff:")) {
+    const tail = v6.slice(7);
+    // Mapped IPv4 in dotted or hex form: judge the embedded address.
+    if (isIP(tail) === 4) return isPrivateAddress(tail);
+    const parts = tail.split(":");
+    if (parts.length === 2) {
+      const hi = parseInt(parts[0], 16);
+      const lo = parseInt(parts[1], 16);
+      return isPrivateAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+    return true;
+  }
+  return /^(fc|fd|fe[89ab]|2002:|64:ff9b:)/.test(v6);
 }
 
 async function assertPublicHttps(raw: string): Promise<URL> {
@@ -113,7 +124,10 @@ async function assertPublicHttps(raw: string): Promise<URL> {
   if (url.username || url.password) throw new ToolError("URLs with credentials are not allowed");
   if (url.port && url.port !== "443") throw new ToolError("Only the default https port is allowed");
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  // Image URLs come with host names; IP literals (including IPv4-mapped IPv6
+  // forms such as ::ffff:7f00:1) are refused outright.
+  if (isIP(host) || /^[0-9.]+$/.test(host)) throw new ToolError("Use a host name, not an IP address");
+  const addresses = await lookup(host, { all: true });
   if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) {
     throw new ToolError("The image host resolves to a private address");
   }

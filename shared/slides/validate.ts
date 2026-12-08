@@ -171,6 +171,17 @@ function sharesRun(a: string, b: string, size: number): boolean {
   return false;
 }
 
+const PLACEHOLDER_HOSTS = /(^|\.)(example\.(com|org|net)|placehold\.co|placeholder\.com|via\.placeholder\.com)$/i;
+
+/** True for example.com-style and placeholder-image URLs. */
+export function isPlaceholderUrl(url: string): boolean {
+  try {
+    return PLACEHOLDER_HOSTS.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function validateDeck(input: unknown, options: { requirePt?: boolean } = {}): DeckValidation {
   const requirePt = options.requirePt ?? true;
   const parsed = deckSchema.safeParse(input);
@@ -190,6 +201,21 @@ export function validateDeck(input: unknown, options: { requirePt?: boolean } = 
     const base = `slides.${s}`;
     const at = (issue: Omit<DeckIssue, "slideId" | "slideIndex">) => issues.push({ ...issue, slideId: slide.id, slideIndex: s });
     const fields = slideTextFields(slide, base);
+
+    // Placeholder URLs (new blocks in the editor start with them) must be replaced.
+    slide.blocks.forEach((block, b) => {
+      const urls: [string, string | undefined][] =
+        block.type === "image" ? [["src", block.src], ["href", block.href]]
+        : block.type === "video" ? [["src", block.src]]
+        : block.type === "reference" ? [["url", block.url], ["thumbnailUrl", block.thumbnailUrl]]
+        : block.type === "button" ? [["href", block.href]]
+        : [];
+      for (const [key, url] of urls) {
+        if (url && isPlaceholderUrl(url)) {
+          at({ severity: "error", code: "invalid_link", message: `Placeholder link still in place: ${url}`, path: `${base}.blocks.${b}.${key}` });
+        }
+      }
+    });
 
     // Copy rules on every language.
     for (const field of fields) {

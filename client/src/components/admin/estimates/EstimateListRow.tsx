@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Eye, Layers, Lock, LockOpen, Pencil, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, Eye, Layers, Lock, LockOpen, Pencil, Presentation, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,7 @@ type EstimateListRowProps = {
   onOpenLink: (slug: string) => void;
   onEditAccessCode: (est: EstimateWithStats) => void;
   onEdit: (est: EstimateWithStats) => void;
+  onEditSlides: (est: EstimateWithStats) => void;
   onDelete: (est: EstimateWithStats) => void;
 };
 
@@ -35,6 +36,7 @@ export function EstimateListRow({
   onOpenLink,
   onEditAccessCode,
   onEdit,
+  onEditSlides,
   onDelete,
 }: EstimateListRowProps) {
   return (
@@ -125,6 +127,16 @@ export function EstimateListRow({
           onClick={() => onEdit(est)}
         >
           <Pencil className="w-4 h-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Edit slides"
+          title="Edit slides"
+          data-testid={`estimate-edit-slides-${est.id}`}
+          onClick={() => onEditSlides(est)}
+        >
+          <Presentation className="w-4 h-4" />
         </Button>
         <Button
           variant="ghost"
