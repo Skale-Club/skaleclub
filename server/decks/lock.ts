@@ -43,6 +43,18 @@ export function canonicalContent(value: unknown): string {
   return JSON.stringify(normalize(value ?? null));
 }
 
+/** Internal service identity is not a visible legacy content edit. */
+export function canonicalLegacyContent(documentType: DeckDocumentType, value: unknown): string {
+  const content = documentType === "estimate" && Array.isArray(value)
+    ? value.map((service) => {
+      if (!service || typeof service !== "object" || Array.isArray(service)) return service;
+      const { trackingId: _trackingId, ...visible } = service;
+      return visible;
+    })
+    : value;
+  return canonicalContent(content);
+}
+
 /** Throws DeckLockedError when `next` changes legacy content of a document that has a deck. */
 export async function assertLegacyContentEditable(
   documentType: DeckDocumentType,
@@ -51,7 +63,7 @@ export async function assertLegacyContentEditable(
   next: unknown,
 ): Promise<void> {
   if (next === undefined) return;
-  if (canonicalContent(current) === canonicalContent(next)) return;
+  if (canonicalLegacyContent(documentType, current) === canonicalLegacyContent(documentType, next)) return;
   let hasDeck = false;
   try {
     hasDeck = Boolean(await getDeck(documentType, documentId));

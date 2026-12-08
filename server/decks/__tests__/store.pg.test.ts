@@ -4,12 +4,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { Deck } from "#shared/slides/schema.js";
 
+function isDisposableDatabase(): boolean {
+  if (process.env.WHITEBOARDS_PG_TEST !== '1') return false;
+  try {
+    const target = new URL(process.env.DATABASE_URL ?? '');
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname);
+    const testName = /(?:^|[-_])test(?:[-_]|$)/.test(target.pathname.slice(1)) || (process.env.CI === 'true' && target.pathname === '/postgres');
+    return local && testName && ['postgres:', 'postgresql:'].includes(target.protocol);
+  } catch { return false; }
+}
+
 describe(
   "deck store on Postgres",
   {
-    skip:
-      process.env.WHITEBOARDS_PG_TEST !== "1" &&
-      "use npm run test:pg with a disposable DATABASE_URL",
+    skip: !isDisposableDatabase() && 'requires an explicitly selected disposable loopback PostgreSQL database',
   },
   () => {
     let pool: typeof import("../../db.js").pool;
@@ -124,6 +132,14 @@ describe(
         [doc.documentType, doc.documentId]);
       const { publicDeckFields } = await import("../documents.js");
       assert.deepEqual(await publicDeckFields(doc.documentType, doc.documentId, false, () => deck("Fallback")), {});
+    });
+
+    it('keeps a saved deck locked for visible changes while allowing service identity metadata', async () => {
+      const { assertLegacyContentEditable, DeckLockedError } = await import('../lock.js');
+      const current = [{ type: 'custom', title: 'Example scope', description: 'Three pages', price: '$500', order: 0 }];
+      const withIdentity = current.map(service => ({ ...service, trackingId: '00000000-0000-4000-8000-000000000001' }));
+      await assert.doesNotReject(assertLegacyContentEditable('estimate', '1', current, withIdentity));
+      await assert.rejects(assertLegacyContentEditable('estimate', '1', current, [{ ...withIdentity[0], price: '$600' }]), DeckLockedError);
     });
 
     it("serializes publishing against a concurrent save of the last visible slide", async () => {
