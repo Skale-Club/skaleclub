@@ -6,6 +6,7 @@ import { requireAdmin } from "./_shared.js";
 import { getGeminiClient } from "../lib/gemini.js";
 import { getRuntimeGeminiKey } from "../lib/ai-provider.js";
 import { slideBlockSchema } from "#shared/schema.js";
+import { DeckLockedError } from "../decks/lock.js";
 
 // OpenAI-compatible tool definition (Gemini via OpenAI-compat endpoint).
 const UPDATE_SLIDES_TOOL = {
@@ -249,7 +250,8 @@ export function registerPresentationsChatRoutes(app: Express) {
       res.end();
     } catch (err) {
       console.error("[presentationsChat] POST /api/presentations/:id/chat failed", err);
-      res.write(`data: ${JSON.stringify({ type: "error", message: "Failed to update slides. Please try again." })}\n\n`);
+      const message = err instanceof DeckLockedError ? err.message : "Failed to update slides. Please try again.";
+      res.write(`data: ${JSON.stringify({ type: "error", message })}\n\n`);
       res.end();
     }
   });

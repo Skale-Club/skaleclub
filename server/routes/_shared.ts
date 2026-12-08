@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "../db.js";
 import { users } from "#shared/schema.js";
 import { eq } from "drizzle-orm";
+import { DeckLockedError } from "../decks/lock.js";
 
 /**
  * Admin authentication middleware.
@@ -33,6 +34,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
  */
 export function sendError(res: Response, err: unknown, fallback = "Request failed") {
   if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", errors: err.issues });
+  if (err instanceof DeckLockedError) return res.status(409).json({ message: err.message, code: "deck_locked" });
   const code = (err as { code?: string })?.code;
   if (code === "23505") return res.status(409).json({ message: "Already exists" });
   if (code === "23503") return res.status(409).json({ message: "Referenced record missing" });

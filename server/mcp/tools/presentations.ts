@@ -66,6 +66,14 @@ export function registerPresentationTools(server: McpServer, audit: AuditFn, tok
         await audit({ tokenId, tokenPrefix, toolName: "presentations_update", action: "update", result: "error", errorMessage: "Not found", ipAddress: ip });
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Presentation not found" }) }] };
       }
+      // Decks own their slides once saved (sync rule); fail before calling the model.
+      const { getDeck } = await import("../../decks/store.js");
+      if (await getDeck("presentation", id).catch(() => null)) {
+        const { DeckLockedError } = await import("../../decks/lock.js");
+        const msg = new DeckLockedError("presentation").message;
+        await audit({ tokenId, tokenPrefix, toolName: "presentations_update", action: "update", result: "error", errorMessage: msg, ipAddress: ip });
+        return { content: [{ type: "text" as const, text: JSON.stringify({ error: msg }) }] };
+      }
 
       // Dynamically import to avoid loading Gemini client at startup
       const { getGeminiClient } = await import("../../lib/gemini.js");

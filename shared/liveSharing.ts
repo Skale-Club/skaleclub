@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { SlideBlock } from "./schema/presentations.js";
 import type { EstimateServiceItem } from "./schema/estimates.js";
+import type { Deck } from "./slides/schema.js";
 
 export const liveLanguageSchema = z.enum(["en", "pt-BR"]);
 export const liveKindSchema = z.enum(["presentation", "estimate"]);
@@ -28,6 +29,8 @@ export interface LiveEstimate {
 export type LiveSnapshot = {
   title: string;
   branding: LiveBranding;
+  /** Present when the document is switched to the shared slide renderer; slide indexes then count its visible slides. */
+  deck?: Deck;
 } & ({ kind: "presentation"; slides: SlideBlock[] } | { kind: "estimate"; estimate: LiveEstimate });
 export interface LiveState {
   id: string;
@@ -59,5 +62,6 @@ export const liveCommandSchema = z.object({
 }).strict();
 export type LiveCommand = z.infer<typeof liveCommandSchema>;
 export function liveSlideCount(snapshot: LiveSnapshot): number {
+  if (snapshot.deck) return snapshot.deck.slides.filter((slide) => !slide.hidden).length;
   return snapshot.kind === "presentation" ? snapshot.slides.length : snapshot.estimate.services.length + 3;
 }

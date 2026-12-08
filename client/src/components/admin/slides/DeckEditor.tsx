@@ -233,6 +233,11 @@ export function DeckEditor({ documentType, documentId, onClose }: DeckEditorProp
 
   const save = useCallback(async () => {
     if (!doc || saving) return;
+    // First save: from now on this document's slides are edited only here or
+    // with the decks_* MCP tools (the old service/slide editors are locked).
+    if (revision === 0 && !window.confirm(
+      'Save the first version of these slides?\n\nAfter this, the slides of this document are edited only here (or with the decks_* MCP tools). The old services/slides editor will refuse content changes. The public page keeps the current look until you switch the renderer to "slides".',
+    )) return;
     const sent = deckRef.current;
     setSaving(true);
     setConflict(null);
