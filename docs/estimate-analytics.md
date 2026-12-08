@@ -61,6 +61,12 @@ Outbound first-open alerts are outside the baseline. No SMS, email, Telegram or 
 
 Development uses fake data. PostgreSQL tests refuse non-loopback connections and require `WHITEBOARDS_PG_TEST=1`; they use a disposable PostgreSQL instance, never the app's database. Full type checks, unit tests, PostgreSQL migration/transaction/RLS tests, build and three-engine browser checks run in existing CI. No CI/deployment gate is changed by this feature.
 
+### Verified implementation — 2026-12-07
+
+The final application tree at `0863c753` passed type checks, 500 unit tests, 24 disposable PostgreSQL tests, build and dependency audit with zero vulnerabilities ([CI evidence](https://github.com/Skale-Club/skaleclub/actions/runs/47964900178)). All 240 browser checks passed across Chromium, Firefox and WebKit, including legacy/deck maps, print exclusion, preview and stopped collection ([browser evidence](https://github.com/Skale-Club/skaleclub/actions/runs/47964900200)). Gitleaks and GitGuardian passed. PR #67 was integrated into `dev` at `05f4b6a6`; its tree was verified identical to the tested feature.
+
+Measured on GitHub Ubuntu 24.04: the main check took 1 min 31 sec; the browser workflow took about 8 min, including a 6 min 38 sec test phase. These workflows run in parallel. Focused helper/HTTP checks took about 20 sec on the Surface using existing dependencies. Production migration and collection activation were not performed.
+
 Production migration and activation are separate from code completion. Before a production step, record the owner's explicit rollout approval, current release SHA and a verified database backup. Keep collection disabled throughout the migration/release. Use the existing native migration runbook and migration runner; do not create a Supabase project or copy production data into development.
 
 Example backup/restore commands for an operator's already-configured PostgreSQL session (credentials stay in the terminal environment):
