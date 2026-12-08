@@ -27,6 +27,7 @@ export function EstimateAnalyticsMap(props: MapProps) {
   const [body, setBody] = useState<HTMLElement | null>(null);
   const [size, setSize] = useState({ available: 600, content: height });
   const [drawn, setDrawn] = useState(0);
+  const [layoutEpoch, setLayoutEpoch] = useState(0);
   const slide = revision.slides.find(item => item.key === slideKey);
   const supported = isSupportedEstimateAnalyticsRenderer(revision.rendererVersion);
   const scale = Math.min(1, size.available / width);
@@ -42,11 +43,23 @@ export function EstimateAnalyticsMap(props: MapProps) {
   useEffect(() => {
     const el = surface.current;
     if (!el || !body) return;
-    const measure = () => setSize(old => ({ ...old, content: Math.max(height, Math.ceil(el.scrollHeight)) }));
+    const measure = () => {
+      setSize(old => ({ ...old, content: Math.max(height, Math.ceil(el.scrollHeight)) }));
+      // A stylesheet/font can settle without changing the viewport's min-height.
+      // Repaint even when the clamped outer height therefore stays identical.
+      setLayoutEpoch(epoch => epoch + 1);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    for (const node of el.querySelectorAll('[data-analytics-target],h1,h2,p,table,ul,img,video')) observer.observe(node);
+    body.ownerDocument.fonts.addEventListener('loadingdone', measure);
+    body.addEventListener('load', measure, true);
+    return () => {
+      observer.disconnect();
+      body.ownerDocument.fonts.removeEventListener('loadingdone', measure);
+      body.removeEventListener('load', measure, true);
+    };
   }, [body, slideKey, language, height, revision.revisionId]);
 
   useEffect(() => {
@@ -95,7 +108,7 @@ export function EstimateAnalyticsMap(props: MapProps) {
         ctx.fillRect(x, y, bw, bh); ctx.strokeRect(x + 1, y + 1, Math.max(0, bw - 2), Math.max(0, bh - 2));
       }
     }
-  }, [body, points, attention, mode, width, size.content, supported, slideKey, language]);
+  }, [body, points, attention, mode, width, size.content, supported, slideKey, language, layoutEpoch]);
 
   function initialize() {
     const doc = frame.current?.contentDocument;

@@ -32,7 +32,7 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
     let legacy = 0; let sessions = 0; let descriptorEnabled = true; let excludeEvents = false; let collectionPosts = 0;
     const app = express();
     app.use(express.json());
-    app.get(`/api/estimates/slug/${estimate.slug}`, (req, res) => res.json({ ...estimate, ...(deck ? { renderer: 'slides', deck } : {}), accessCode: undefined, hasAccessCode: false,
+    app.get(`/api/estimates/slug/${estimate.slug}`, (req, res) => res.json({ ...estimate, ...(deck ? { renderer: 'slides', deck, services: [] } : {}), accessCode: undefined, hasAccessCode: false,
       ...(!Object.hasOwn(req.query, 'preview') && req.query.slides !== '1' && descriptorEnabled ? { analytics: { schemaVersion: 1, rendererVersion, revisionId, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), slides: revision.slides, branding: fakeBranding, copy: revision.snapshot.copy } } : {}) }));
     app.post(`/api/estimates/slug/${estimate.slug}/view`, (_req, res) => { legacy++; res.sendStatus(204); });
     app.post(`/api/estimates/slug/${estimate.slug}/analytics/session`, (req, res) => {
@@ -123,7 +123,15 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       await archived.getByRole('heading', { name: 'Archived website scope', includeHidden: true }).waitFor();
       assert.equal(await archived.locator('canvas').count(), 1);
       assert.equal(await archived.locator('script').count(), 0);
-      await map.getByText('Drawn / sampled clicks: 1 / 1', { exact: true }).waitFor();
+      try {
+        await map.getByText('Drawn / sampled clicks: 1 / 1', { exact: true }).waitFor({ timeout: 15_000 });
+      } catch (error) {
+        console.error('Historical map geometry', JSON.stringify({ engine, renderer, events: [...events.values()].filter(event => event.type === 'click'), panel: await map.innerText(),
+          archived: await archived.locator('[data-analytics-surface]').evaluate(element => ({ width: element.clientWidth, height: element.clientHeight, scrollHeight: element.scrollHeight,
+            box: element.getBoundingClientRect().toJSON(), style: { minHeight: getComputedStyle(element).minHeight, display: getComputedStyle(element).display },
+            parent: element.parentElement?.getBoundingClientRect().toJSON(), stylesheets: [...element.ownerDocument.styleSheets].map(sheet => sheet.href) })) }));
+        throw error;
+      }
       const counts = { sessions, legacy };
       await panel.getByRole('button', { name: 'Attention', exact: true }).click();
       await panel.getByText('Content: 12s', { exact: false }).waitFor();
