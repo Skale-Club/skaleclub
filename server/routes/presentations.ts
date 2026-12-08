@@ -8,6 +8,8 @@ import { insertPresentationSchema } from "#shared/schema.js";
 import { requireAdmin, sendError } from "./_shared.js";
 import { rateLimitMiddleware } from "../lib/rateLimit.js";
 import { z } from "zod";
+import { publicDeckFields } from "../decks/documents.js";
+import { presentationToDeck } from "#shared/slides/convert.js";
 
 const thumbnailSchema = z.object({
   thumbnailUrl: z.string().startsWith("data:image/webp;base64,").max(1_000_000),
@@ -64,7 +66,8 @@ export function registerPresentationsRoutes(app: Express) {
       const presentation = await storage.getPresentationBySlug(routeParam(req, "slug"));
       if (!presentation) return res.status(404).json({ message: "Presentation not found" });
       const { thumbnailUrl, thumbnailSignature, ...publicPresentation } = presentation as any;
-      res.json(publicPresentation);
+      const deckFields = await publicDeckFields("presentation", presentation.id, req.query.slides === "1", () => presentationToDeck(presentation.slides ?? []));
+      res.json({ ...publicPresentation, ...deckFields });
     } catch (err) {
       console.error("[presentations] GET /api/presentations/slug/:slug failed:", err);
       res.status(500).json({ message: "Failed to load presentation" });

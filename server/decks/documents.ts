@@ -118,3 +118,25 @@ export async function saveDeckGuarded(input: {
   });
   return { saved: true, stored, validation: after };
 }
+
+/**
+ * Deck fields for a public page: sent when the document was switched to the
+ * new viewer, or when the page asks for a preview with ?slides=1 (before the
+ * first save the preview shows the legacy content converted). Any failure,
+ * such as the tables not existing yet, keeps the legacy viewer.
+ */
+export async function publicDeckFields(
+  documentType: DeckDocumentType,
+  documentId: string,
+  preview: boolean,
+  legacyDeck: () => Deck,
+): Promise<{ deck: Deck; renderer: "slides" } | Record<string, never>> {
+  try {
+    const stored = await getDeck(documentType, documentId);
+    if (stored && (stored.renderer === "slides" || preview)) return { deck: stored.deck, renderer: "slides" };
+    if (!stored && preview) return { deck: legacyDeck(), renderer: "slides" };
+  } catch (err) {
+    console.warn(`[decks] ${documentType} ${documentId} deck lookup failed, using the legacy viewer:`, err instanceof Error ? err.message : err);
+  }
+  return {};
+}

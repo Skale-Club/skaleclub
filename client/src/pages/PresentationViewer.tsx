@@ -13,6 +13,8 @@ import { LazyDottedSurface as DottedSurface } from '@/components/ui/LazyDottedSu
 import { usePageSeo } from '@/hooks/use-seo';
 import { GradientBackground } from '@/components/ui/gradient-background-4';
 import { brandPageTitle } from '@shared/seoTitle';
+import type { Deck } from '@shared/slides/schema';
+import { DeckPlayer } from '@/components/slides/DeckPlayer';
 
 interface PublicPresentation {
   id: string;
@@ -23,6 +25,9 @@ interface PublicPresentation {
   createdAt: string | null;
   updatedAt: string | null;
   guidelinesSnapshot: string | null;
+  /** Present when the presentation uses the shared slide renderer (or `?slides=1` preview). */
+  deck?: Deck;
+  renderer?: 'slides';
 }
 
 function LoadingScreen() {
@@ -107,7 +112,8 @@ export default function PresentationViewer() {
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      const response = await fetch(`/api/presentations/slug/${slug}`);
+      const deckPreview = new URLSearchParams(window.location.search).get('slides') === '1' ? '?slides=1' : '';
+      const response = await fetch(`/api/presentations/slug/${slug}${deckPreview}`);
       if (!response.ok) throw new Error('Not found');
       const presentation = await response.json();
 
@@ -145,6 +151,8 @@ export default function PresentationViewer() {
   });
 
   const presentation = data;
+  // Shared slide renderer: the legacy chrome and its listeners stay off.
+  const deckMode = !isEditMode && presentation?.renderer === 'slides' && !!presentation.deck;
   // Cover/closing slides carry the brand name — prefer the configured company.
   const brandName = companySettings?.companyName?.trim() || undefined;
 
@@ -193,6 +201,7 @@ export default function PresentationViewer() {
   const cancelInlineEdit = useCallback(() => setInlineEditIndex(null), []);
 
   useEffect(() => {
+    if (deckMode) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         // While the inline editor is open, Escape cancels it instead of
@@ -209,10 +218,11 @@ export default function PresentationViewer() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [next, prev, inlineEditIndex, cancelInlineEdit]);
+  }, [next, prev, inlineEditIndex, cancelInlineEdit, deckMode]);
 
   const wheelLocked = useRef(false);
   useEffect(() => {
+    if (deckMode) return;
     function onWheel(e: WheelEvent) {
       e.preventDefault();
       if (wheelLocked.current) return;
@@ -223,12 +233,13 @@ export default function PresentationViewer() {
     }
     window.addEventListener('wheel', onWheel, { passive: false });
     return () => window.removeEventListener('wheel', onWheel);
-  }, [next, prev]);
+  }, [next, prev, deckMode]);
 
   // Touch swipe — both axes navigate. Horizontal: left=next, right=prev.
   // Vertical: up=next, down=prev. Matches the wheel scroll direction.
   const touchStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
   useEffect(() => {
+    if (deckMode) return;
     function onTouchStart(e: TouchEvent) {
       const t = e.touches[0];
       if (!t) return;
@@ -266,7 +277,7 @@ export default function PresentationViewer() {
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchend', onTouchEnd);
     };
-  }, [next, prev]);
+  }, [next, prev, deckMode]);
 
   // D-17: Delete slide — remove from array, clamp index, persist
   async function handleDeleteSlide(index: number) {
@@ -366,6 +377,17 @@ export default function PresentationViewer() {
 
   if (isLoading) return <LoadingScreen />;
   if (!presentation) return <NotFoundScreen />;
+  if (deckMode && presentation.deck) {
+    return (
+      <DeckPlayer
+        deck={presentation.deck}
+        lang={lang}
+        onLangChange={switchLang}
+        siteSettings={companySettings}
+        still={isThumbnail}
+      />
+    );
+  }
   if (total === 0) return <EmptySlidesScreen />;
 
   if (isThumbnail) {
