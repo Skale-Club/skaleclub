@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
-  ESTIMATE_ANALYTICS_MAX_EVENTS, ESTIMATE_ANALYTICS_SCHEMA_VERSION,
-  estimateAnalyticsBatchSchema, estimateAnalyticsEventSchema, estimateAnalyticsSessionSchema,
+  ESTIMATE_ANALYTICS_MAX_EVENTS, ESTIMATE_ANALYTICS_SCHEMA_VERSION, ESTIMATE_ANALYTICS_RENDERER_VERSION,
+  ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION, estimateAnalyticsBatchSchema, estimateAnalyticsEventSchema,
+  estimateAnalyticsSessionSchema, isSupportedEstimateAnalyticsRenderer,
 } from "#shared/estimate-analytics.js";
 import { acceptSessionEvents } from "../events.js";
 import {
@@ -12,7 +13,7 @@ import {
 } from "../identity.js";
 import { analyticsEnabledForEstimate, analyticsGateHash, signAnalyticsGrant, verifyAnalyticsGrant } from "../proof.js";
 import { analyticsDateRange, deriveEstimateInterest } from "../reports.js";
-import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakeService, fakeSessionInput } from "./fixtures.js";
+import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakePublishedDeck, fakeService, fakeSessionInput } from "./fixtures.js";
 
 test("event contract bounds collection and rejects arbitrary content", () => {
   const referenceClick = fakeEvent("click", 5_000, { target: "reference", xPct: 20, yPx: 5, contentWidth: 355, contentHeight: 900 });
@@ -71,6 +72,43 @@ test("revisions pin visible content and omit private quote fields", () => {
   const edited = createEstimateRevision({ ...estimate, services: [{ ...revision.snapshot.estimate.services[0], pricePt: "$600" }] }, fakeBranding);
   assert.notEqual(edited.contentHash, revision.contentHash);
   assert.equal(edited.slides[2].key, revision.slides[2].key);
+});
+
+test("published deck revisions freeze visible, translated content and stable slide IDs", () => {
+  const estimate = fakeEstimate();
+  const deck = fakePublishedDeck();
+  const native = createEstimateRevision(estimate, fakeBranding);
+  const saved = createEstimateRevision(estimate, fakeBranding, deck);
+  assert.equal(native.rendererVersion, ESTIMATE_ANALYTICS_RENDERER_VERSION);
+  assert.equal(saved.rendererVersion, ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION);
+  assert.equal(isSupportedEstimateAnalyticsRenderer(saved.rendererVersion), true);
+  assert.equal(isSupportedEstimateAnalyticsRenderer("estimate-analytics-v1"), false);
+  assert.equal(saved.snapshot.estimate.renderer, "slides");
+  assert.deepEqual(saved.snapshot.estimate.services, []);
+  assert.deepEqual(saved.slides.map(({ kind, index }) => [kind, index]),
+    [["about", 0], ["service", 1], ["closing", 2], ["comparison", 3]]);
+  assert.equal(saved.slides[1].titlePt, "Criar um site novo");
+  assert.match(saved.slides[1].key, /^deck:[0-9a-f-]{36}$/);
+  assert.equal(estimateAnalyticsEventSchema.safeParse(fakeEvent("slide_enter", 2_500, {}, saved.slides[1].key)).success, true);
+  const serialized = JSON.stringify(saved.snapshot);
+  for (const privateValue of ["demo-only", "Private draft note", "Private slide note", "Hidden draft wording", "private-library-key", "Sample website"]) {
+    assert.ok(!serialized.includes(privateValue), privateValue);
+  }
+  assert.ok(serialized.includes("Due on launch"));
+  assert.notEqual(saved.contentHash, native.contentHash);
+  assert.notEqual(createEstimateRevision({ ...estimate, id: 43 }, fakeBranding, deck).slides[1].key, saved.slides[1].key);
+  const privateEdit = fakePublishedDeck();
+  privateEdit.slides[2].note = "New private note";
+  privateEdit.slides[1].title = { en: "New hidden wording" };
+  assert.equal(createEstimateRevision({ ...estimate, services: [] }, fakeBranding, privateEdit).contentHash, saved.contentHash);
+  const translated = fakePublishedDeck();
+  translated.slides[2].title!.pt = "Desenvolver um novo site";
+  const translatedRevision = createEstimateRevision(estimate, fakeBranding, translated);
+  assert.notEqual(translatedRevision.contentHash, saved.contentHash);
+  assert.equal(translatedRevision.slides[1].key, saved.slides[1].key);
+  const reordered = createEstimateRevision(estimate, fakeBranding, { ...deck, slides: [...deck.slides].reverse() });
+  assert.notEqual(reordered.contentHash, saved.contentHash);
+  assert.deepEqual(reordered.slides.map(({ key }) => key), saved.slides.map(({ key }) => key).reverse());
 });
 
 test("analytics remains opt-in and grants are signed, scoped and expiring", () => {

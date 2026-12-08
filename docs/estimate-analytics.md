@@ -1,6 +1,6 @@
 # Proposal engagement analytics
 
-Native proposal analytics is implemented independently of the shared slide-system work. Collection is off by default. The feature does not change proposal copy, prices, links, access protection or the company introduction.
+Native proposal analytics supports both the legacy proposal and the published shared slide renderer. Collection is off by default. The feature does not change proposal copy, prices, links, access protection or the company introduction.
 
 ## Admin use
 
@@ -36,6 +36,8 @@ All four tables have RLS and deny anonymous/browser-role access. Authenticated a
 Client event IDs survive bounded retries and final beacons. Every independently delivered batch carries the same canonical open, allowing later delivery to recover a visit after transient network failures. The regular fetch queue is serial; unload sends only one small oldest batch as a best-effort fallback. Session admission, one-open enforcement, event insertion and rollups are transactional. New opens never also enter `estimate_views`, and telemetry never changes the estimate's `updated_at`. Old cached bundles may continue sending guarded legacy views. A mount locks its initial counting method across background refetches. Failure to prepare analytics leaves the proposal available; a detailed collector failure never switches to a second counting path.
 
 Services use server-assigned UUID `trackingId` values. Ordinary editor and MCP edits/reorders preserve them. Legacy rows get deterministic read-time identities without a bulk rewrite; omitted IDs reconcile only against unique exact matches. Ambiguous matches receive new IDs.
+
+Published shared decks use their own deterministic slide keys, derived from the estimate and stable deck slide ID. The server resolves the actual published renderer first, then freezes that exact visible deck and ordered manifest. Hidden slides, editor notes and source metadata are excluded. Deck edits/reorders preserve earlier visits on their original snapshot; old legacy-service positions are never used for a deck. Both `?preview` and `?slides=1` are excluded on the client and server, including an unavailable-deck fallback. Screen, print and archived map use the same pure slide-content adapter.
 
 The analytics renderer version is a compatibility contract separate from a shared slide-deck schema version. Increment `ESTIMATE_ANALYTICS_RENDERER_VERSION` when changing proposal layout or static visible copy. Keep the corresponding historical renderer available, or let unsupported versions show semantic totals without coordinate overlays. Do not silently render old coordinates over a new layout. Date filters use UTC calendar days; displayed timestamps follow the admin browser's locale.
 

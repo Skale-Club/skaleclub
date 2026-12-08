@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  analyticsDeviceForWidth, ESTIMATE_ANALYTICS_RENDERER_VERSION, ESTIMATE_ANALYTICS_RETENTION_DAYS, ESTIMATE_ANALYTICS_SESSION_MS,
+  analyticsDeviceForWidth, ESTIMATE_ANALYTICS_SUPPORTED_RENDERERS, ESTIMATE_ANALYTICS_RETENTION_DAYS, ESTIMATE_ANALYTICS_SESSION_MS,
   type EstimateAnalyticsBatch, type EstimateAnalyticsEvent, type EstimateAnalyticsSessionInput,
 } from "#shared/estimate-analytics.js";
 import { acceptSessionEvents, type SessionEventState } from "./events.js";
@@ -69,6 +69,7 @@ export class PostgresEstimateAnalyticsStore implements EstimateAnalyticsStore {
   }
 
   async prepareRevision(input: RevisionInput, now: Date, sourceRowVersion: string): Promise<EstimateAnalyticsRevision | null> {
+    if (!input.slides.length) return null;
     return this.transaction(async (client) => {
       // The caller read this version alongside the proposal and its access code.
       // The estimate lock serializes proof issuance with the gate-rotation trigger.
@@ -107,9 +108,10 @@ export class PostgresEstimateAnalyticsStore implements EstimateAnalyticsStore {
     if (!estimates[0] || !scope.gateMatches(estimates[0].access_code)) return null;
     const { rows } = await client.query<Pick<RevisionRow, "slides" | "gate_version">>(`
       SELECT slides, gate_version FROM public.estimate_analytics_revisions
-      WHERE estimate_id = $1 AND id = $2 AND renderer_version = $3 FOR SHARE
-    `, [scope.estimateId, scope.revisionId, ESTIMATE_ANALYTICS_RENDERER_VERSION]);
-    return rows[0]?.gate_version === scope.gateVersion ? rows[0].slides : null;
+      WHERE estimate_id = $1 AND id = $2 AND renderer_version = ANY($3::text[]) FOR SHARE
+    `, [scope.estimateId, scope.revisionId, ESTIMATE_ANALYTICS_SUPPORTED_RENDERERS]);
+    const revision = rows[0];
+    return revision && revision.gate_version === scope.gateVersion && revision.slides.length > 0 ? revision.slides : null;
   }
 
   async admitSession(scope: GrantScope, input: EstimateAnalyticsSessionInput, now: Date) {

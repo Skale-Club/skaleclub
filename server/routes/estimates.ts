@@ -1,6 +1,6 @@
 import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import crypto from "crypto";
 import { storage } from "../storage.js";
 import { insertEstimateSchema, type Estimate } from "#shared/schema.js";
@@ -9,7 +9,9 @@ import { rateLimit, rateLimitMiddleware, normalizeIpKey } from "../lib/rateLimit
 import { randomSlugSuffix } from "../lib/slug.js";
 import { z } from "zod";
 import { estimateAnalyticsAccess } from "./estimateAnalytics.js";
-import { createServiceTrackingIds, InvalidServiceTrackingIdError, reconcileServiceTrackingIds, servicesWithTrackingIds } from "../estimateAnalytics/identity.js";
+import { createServiceTrackingIds, InvalidServiceTrackingIdError, publicEstimateDeck, reconcileServiceTrackingIds, servicesWithTrackingIds } from "../estimateAnalytics/identity.js";
+import { publicDeckFields } from "../decks/documents.js";
+import { estimateToDeck } from "#shared/slides/convert.js";
 
 const thumbnailSchema = z.object({
   thumbnailUrl: z.string().startsWith("data:image/webp;base64,").max(1_000_000),
@@ -98,7 +100,24 @@ function isVerifyCodeRateLimited(ip: string): boolean {
   return rateLimit(`verify:${normalizeIpKey(ip)}`, { limit: 10, windowMs: 5 * 60_000 });
 }
 
-export function registerEstimatesRoutes(app: Express, analyticsAccess = estimateAnalyticsAccess) {
+export function registerEstimatesRoutes(app: Express, analyticsAccess = estimateAnalyticsAccess, loadPublicDeck = publicDeckFields) {
+  async function preparePublicEstimate(req: Request, res: Response, estimate: Estimate & { analyticsRowVersion?: string }, gateVerified = false) {
+    const { deck } = await loadPublicDeck("estimate", String(estimate.id), req.query.slides === "1", () => estimateToDeck({
+      clientName: estimate.clientName,
+      companyName: estimate.companyName,
+      contactName: estimate.contactName,
+      services: estimate.services ?? [],
+    }));
+    const visibleDeck = deck && publicEstimateDeck(deck);
+    const publicDeck = visibleDeck?.slides.length ? visibleDeck : undefined;
+    const analytics = await analyticsAccess.prepare(req, res, estimate, gateVerified, publicDeck);
+    return {
+      ...toPublicEstimate(estimate),
+      ...(publicDeck ? { deck: publicDeck, renderer: "slides" as const, services: [] } : {}),
+      ...(analytics ? { analytics } : {}),
+    };
+  }
+
   // Public slug endpoint registered first to avoid Express matching "slug" as an :id value
   app.get("/api/estimates/slug/:slug", async (req, res) => {
     try {
@@ -118,8 +137,7 @@ export function registerEstimatesRoutes(app: Express, analyticsAccess = estimate
         });
       }
       // No gate set - full public estimate, minus access_code/thumbnail fields.
-      const analytics = await analyticsAccess.prepare(req, res, estimate);
-      res.json({ ...toPublicEstimate(estimate), ...(analytics ? { analytics } : {}) });
+      res.json(await preparePublicEstimate(req, res, estimate));
     } catch (err) {
       console.error("[estimates] GET /api/estimates/slug/:slug failed:", err);
       res.status(500).json({ message: "Failed to load estimate" });
@@ -156,8 +174,7 @@ export function registerEstimatesRoutes(app: Express, analyticsAccess = estimate
       if (estimate.accessCode && !isValidAccessCode(estimate.accessCode, provided)) {
         return res.status(401).json({ message: "Incorrect code" });
       }
-      const analytics = await analyticsAccess.prepare(req, res, estimate, true);
-      res.json({ success: true, ...toPublicEstimate(estimate), ...(analytics ? { analytics } : {}) });
+      res.json({ success: true, ...(await preparePublicEstimate(req, res, estimate, true)) });
     } catch (err) {
       console.error("[estimates] POST /api/estimates/slug/:slug/verify-code failed:", err);
       res.status(500).json({ message: "Failed to verify access code" });

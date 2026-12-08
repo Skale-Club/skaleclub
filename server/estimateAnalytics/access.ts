@@ -2,9 +2,10 @@ import type { Request, Response } from "express";
 import { clearTimeout, setTimeout } from "node:timers";
 import type { Estimate } from "#shared/schema.js";
 import {
-  ESTIMATE_ANALYTICS_RENDERER_VERSION, ESTIMATE_ANALYTICS_SCHEMA_VERSION, ESTIMATE_ANALYTICS_SESSION_MS,
+  ESTIMATE_ANALYTICS_SCHEMA_VERSION, ESTIMATE_ANALYTICS_SESSION_MS,
   type AnalyticsBranding, type EstimateAnalyticsDescriptor,
 } from "#shared/estimate-analytics.js";
+import { hasVisibleDeckSlides, type Deck } from "#shared/slides/schema.js";
 import { createEstimateRevision } from "./identity.js";
 import {
   analyticsCookieName, analyticsCookiePath, analyticsEnabledForEstimate, analyticsGateHash,
@@ -46,13 +47,13 @@ export function createEstimateAnalyticsAccess(deps: EstimateAnalyticsAccessDepen
     return analyticsGateHash(secret, estimate.id, JSON.stringify([estimate.accessCode, estimate.analyticsRowVersion]));
   }
 
-  async function prepare(req: Request, res: Response, estimate: EstimateRead, gateVerified = false): Promise<EstimateAnalyticsDescriptor | undefined> {
+  async function prepare(req: Request, res: Response, estimate: EstimateRead, gateVerified = false, deck?: Deck): Promise<EstimateAnalyticsDescriptor | undefined> {
     const settings = env();
     const secret = settings.SESSION_SECRET;
     const rowVersion = estimate.analyticsRowVersion;
     if (!secret || !rowVersion || (estimate.accessCode && !gateVerified)) return;
     const legacy = gateVerified && Boolean(estimate.accessCode);
-    const detailed = analyticsEnabledForEstimate(estimate.id, settings);
+    const detailed = analyticsEnabledForEstimate(estimate.id, settings) && (!deck || hasVisibleDeckSlides(deck));
     if (!legacy && !detailed) return;
     let timer: number | NodeJS.Timeout | undefined;
     const timeout = new Promise<undefined>((resolve) => { timer = setTimeout(resolve, PREPARATION_BUDGET_MS); });
@@ -67,9 +68,9 @@ export function createEstimateAnalyticsAccess(deps: EstimateAnalyticsAccessDepen
       if (!detailed) return;
       const branding = await Promise.race([deps.branding(), timeout]);
       if (!branding) return;
+      const input = createEstimateRevision(estimate, branding, deck);
       const revision = await Promise.race([deps.store.prepareRevision({
-        estimateId: estimate.id, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION,
-        ...createEstimateRevision(estimate, branding),
+        estimateId: estimate.id, ...input,
       }, now(), rowVersion), timeout]);
       if (!revision) return;
       const expiresAt = now().getTime() + ESTIMATE_ANALYTICS_SESSION_MS;
@@ -80,7 +81,7 @@ export function createEstimateAnalyticsAccess(deps: EstimateAnalyticsAccessDepen
       });
       return {
         schemaVersion: ESTIMATE_ANALYTICS_SCHEMA_VERSION,
-        rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION,
+        rendererVersion: input.rendererVersion,
         revisionId: revision.id,
         expiresAt: new Date(expiresAt).toISOString(),
         slides: revision.slides,

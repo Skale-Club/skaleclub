@@ -82,6 +82,9 @@ RULES (read before calling any estimates_* tool):
 - Write EN first. After deck is final, call estimates_translate_to_pt to populate PT fields. Never write PT manually.
 - Use type: "catalog" with sourceId when service exists in portfolio_services_list. Else type: "custom".
 - Call estimate_guidelines_get FIRST in any new estimate session to see the full playbook + catalog with confirmed prices.
+- Plain copy, no hype. Never write "template", "pre-built", "proven", "one-time" (or PT "pré-pronto", "comprovado", "pagamento único"). Do not repeat a phrase inside one slide.
+- Describe the product neutrally; never write copy about the client ("fits companies like ...").
+- Slide-level edits (one slide, one block, images, order, history) go through the decks_* tools; decks_validate checks these rules.
 `.trim();
 
 function withRules(specific: string): string {

@@ -1,5 +1,6 @@
 import { pool } from "../db.js";
-import { deckSchema, type Deck } from "#shared/slides/schema.js";
+import type { PoolClient } from "pg";
+import { deckSchema, hasVisibleDeckSlides, type Deck } from "#shared/slides/schema.js";
 import type {
   DeckDocumentType,
   DeckRenderer,
@@ -25,6 +26,13 @@ export class DeckNotFoundError extends Error {
   constructor(readonly documentType: DeckDocumentType, readonly documentId: string, readonly revision?: number) {
     super(revision ? `Revision ${revision} not found` : "Deck not found");
     this.name = "DeckNotFoundError";
+  }
+}
+
+export class EmptyPublishedDeckError extends Error {
+  constructor() {
+    super("A published deck needs at least one visible slide");
+    this.name = "EmptyPublishedDeckError";
   }
 }
 
@@ -77,11 +85,24 @@ export async function getDeck(documentType: DeckDocumentType, documentId: string
   return rows[0] ? toStored(rows[0]) : null;
 }
 
-export async function saveDeck(input: SaveDeckInput): Promise<StoredDeck> {
-  const deck = deckSchema.parse(input.deck);
+async function inDeckTransaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const result = await run(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function saveDeck(input: SaveDeckInput): Promise<StoredDeck> {
+  const deck = deckSchema.parse(input.deck);
+  return inDeckTransaction(async (client) => {
     let row: Row | undefined;
     if (input.baseRevision === 0) {
       const inserted = await client.query(
@@ -93,6 +114,16 @@ export async function saveDeck(input: SaveDeckInput): Promise<StoredDeck> {
       );
       row = inserted.rows[0];
     } else {
+      if (!hasVisibleDeckSlides(deck)) {
+        const { rows: current } = await client.query<{ renderer: DeckRenderer; revision: number }>(
+          "SELECT renderer, revision FROM public.deck_documents WHERE document_type = $1 AND document_id = $2 FOR UPDATE",
+          [input.documentType, input.documentId],
+        );
+        if (!current[0]) throw new DeckNotFoundError(input.documentType, input.documentId);
+        const currentRevision = Number(current[0].revision);
+        if (currentRevision !== input.baseRevision) throw new DeckConflictError(currentRevision);
+        if (current[0].renderer === "slides") throw new EmptyPublishedDeckError();
+      }
       const updated = await client.query(
         `UPDATE public.deck_documents
             SET deck = $3, revision = revision + 1, updated_at = now()
@@ -107,7 +138,6 @@ export async function saveDeck(input: SaveDeckInput): Promise<StoredDeck> {
         "SELECT revision FROM public.deck_documents WHERE document_type = $1 AND document_id = $2",
         [input.documentType, input.documentId],
       );
-      await client.query("ROLLBACK");
       if (!current.rows[0]) throw new DeckNotFoundError(input.documentType, input.documentId);
       throw new DeckConflictError(Number(current.rows[0].revision));
     }
@@ -116,14 +146,8 @@ export async function saveDeck(input: SaveDeckInput): Promise<StoredDeck> {
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [input.documentType, input.documentId, row.revision, JSON.stringify(deck), input.source, input.actor ?? null, input.summary ?? null],
     );
-    await client.query("COMMIT");
     return toStored(row);
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 export async function listDeckRevisions(documentType: DeckDocumentType, documentId: string, limit = 50): Promise<DeckRevisionSummary[]> {
@@ -173,11 +197,21 @@ export async function restoreDeckRevision(input: {
 
 /** Switches the public viewer for one document; does not create a revision. */
 export async function setDeckRenderer(documentType: DeckDocumentType, documentId: string, renderer: DeckRenderer): Promise<StoredDeck> {
-  const { rows } = await pool.query(
-    `UPDATE public.deck_documents SET renderer = $3, updated_at = now()
-      WHERE document_type = $1 AND document_id = $2 RETURNING *`,
-    [documentType, documentId, renderer],
-  );
-  if (!rows[0]) throw new DeckNotFoundError(documentType, documentId);
-  return toStored(rows[0]);
+  return inDeckTransaction(async (client) => {
+    if (renderer === "slides") {
+      const { rows: current } = await client.query<{ deck: Deck }>(
+        "SELECT deck FROM public.deck_documents WHERE document_type = $1 AND document_id = $2 FOR UPDATE",
+        [documentType, documentId],
+      );
+      if (!current[0]) throw new DeckNotFoundError(documentType, documentId);
+      if (!hasVisibleDeckSlides(current[0].deck)) throw new EmptyPublishedDeckError();
+    }
+    const { rows } = await client.query(
+      `UPDATE public.deck_documents SET renderer = $3, updated_at = now()
+        WHERE document_type = $1 AND document_id = $2 RETURNING *`,
+      [documentType, documentId, renderer],
+    );
+    if (!rows[0]) throw new DeckNotFoundError(documentType, documentId);
+    return toStored(rows[0]);
+  });
 }

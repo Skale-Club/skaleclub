@@ -15,7 +15,7 @@ export const analyticsCopy = {
     sampled: 'Sampled / total clicks', compatibleClicks: 'Drawn / sampled clicks', archivedSlide: 'Saved proposal slide; scroll to inspect', geometryMismatch: 'Coordinates with a different content size are hidden.', mapNote: 'Maps use the saved proposal version, language and viewport. Scroll inside the preview to inspect a long slide.',
     unsupported: 'This saved renderer is not supported. Reading totals remain available; coordinates are hidden.',
     noMap: 'Choose a version and slide to inspect.', snapshotError: 'Could not load the saved proposal version.',
-    attentionNote: 'Highlights show visible reading time on content, prices and references. These areas can overlap.',
+    attentionNote: 'Times are per category and can overlap. A price/reference highlight is shown only when that category has one region; multiple regions keep the category total without individual highlights.',
     mapsVersion: 'Maps always show one saved version.', visitor: 'Browser', print: 'Print intent',
   },
   pt: {
@@ -34,7 +34,7 @@ export const analyticsCopy = {
     sampled: 'Cliques na amostra / total', compatibleClicks: 'Cliques desenhados / amostra', archivedSlide: 'Página salva da proposta; role para inspecionar', geometryMismatch: 'Coordenadas com tamanho de conteúdo diferente ficam ocultas.', mapNote: 'Os mapas usam a versão salva, o idioma e a tela registrados. Role dentro do preview para ver uma página longa.',
     unsupported: 'Este renderizador salvo não é compatível. Os totais de leitura continuam disponíveis; as coordenadas ficam ocultas.',
     noMap: 'Escolha uma versão e uma página.', snapshotError: 'Não foi possível carregar a versão salva da proposta.',
-    attentionNote: 'Os destaques mostram o tempo de leitura visível no conteúdo, nos valores e nas referências. Essas áreas podem se sobrepor.',
+    attentionNote: 'Os tempos são por categoria e podem se sobrepor. O destaque de valor/referência aparece apenas quando existe uma única região dessa categoria; várias regiões mantêm o total sem destaques individuais.',
     mapsVersion: 'Os mapas sempre mostram uma única versão salva.', visitor: 'Navegador', print: 'Intenção de impressão',
   },
 } as const;

@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  ESTIMATE_ANALYTICS_COPY, ESTIMATE_ANALYTICS_RENDERER_VERSION,
+  ESTIMATE_ANALYTICS_COPY, ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION, ESTIMATE_ANALYTICS_RENDERER_VERSION,
   type AnalyticsBranding, type AnalyticsSlide, type EstimateAnalyticsSnapshot,
 } from "#shared/estimate-analytics.js";
 import type { CompanySettings, Estimate, EstimateServiceItem } from "#shared/schema.js";
 import { estimateServiceItemSchema } from "#shared/schema/estimates.js";
+import type { Deck, Slide } from "#shared/slides/schema.js";
 
 /** A stable hash for JSON data independent of property insertion order. */
 function canonical(value: unknown): string {
@@ -26,8 +27,8 @@ function serviceFingerprint(service: EstimateServiceItem): string {
   return fingerprint(fields);
 }
 
-function legacyTrackingId(estimateId: number, hash: string, occurrence: number): string {
-  const hex = fingerprint(["skale-estimate-service", estimateId, hash, occurrence]);
+function stableUuid(value: unknown): string {
+  const hex = fingerprint(value);
   const variant = ((Number.parseInt(hex[16], 16) & 3) | 8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
@@ -43,7 +44,7 @@ export function servicesWithTrackingIds(estimateId: number, services: EstimateSe
     let trackingId = service.trackingId?.toLowerCase();
     if (!trackingId || used.has(trackingId)) {
       do {
-        trackingId = legacyTrackingId(estimateId, hash, occurrence++);
+        trackingId = stableUuid(["skale-estimate-service", estimateId, hash, occurrence++]);
       } while (used.has(trackingId) || reserved.has(trackingId));
     } else {
       occurrence++;
@@ -103,8 +104,46 @@ export function analyticsBranding(settings: Pick<CompanySettings, keyof Analytic
   };
 }
 
-export function createEstimateRevision(estimate: Estimate, branding: AnalyticsBranding) {
+/** The public renderer does not use hidden slides, editor notes or source metadata. */
+export function publicEstimateDeck(deck: Deck): Deck {
+  return {
+    version: deck.version,
+    slides: deck.slides.filter((slide) => !slide.hidden)
+      .map(({ hidden: _hidden, note: _note, source: _source, ...slide }) => slide),
+  };
+}
+
+function analyticsDeckSlideKind(slide: Slide): AnalyticsSlide["kind"] {
+  switch (slide.kind) {
+    case "cover": case "comparison": case "closing":
+      return slide.kind;
+    case "info":
+      return slide.id === "about" ? "about" : "service";
+    default:
+      return "service";
+  }
+}
+
+export function createEstimateRevision(estimate: Estimate, branding: AnalyticsBranding, publishedDeck?: Deck) {
   const { id, slug, clientName, companyName, contactName } = estimate;
+  if (publishedDeck) {
+    const rendererVersion = ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION;
+    const deck = publicEstimateDeck(publishedDeck);
+    const snapshot: EstimateAnalyticsSnapshot = {
+      estimate: { id, slug, clientName, companyName, contactName, services: [], renderer: "slides", deck },
+      branding,
+      copy: ESTIMATE_ANALYTICS_COPY,
+    };
+    const slides = deck.slides.map((slide, index): AnalyticsSlide => {
+      const title = slide.title ?? slide.kicker ?? { en: `Slide ${index + 1}` };
+      return {
+        key: `deck:${stableUuid(["skale-estimate-deck-slide", id, slide.id])}`,
+        index, kind: analyticsDeckSlideKind(slide), title: title.en, titlePt: title.pt ?? title.en,
+      };
+    });
+    return { rendererVersion, snapshot, slides, contentHash: fingerprint([rendererVersion, branding, deck]) };
+  }
+  const rendererVersion = ESTIMATE_ANALYTICS_RENDERER_VERSION;
   const services = servicesWithTrackingIds(id, estimate.services.map((service) => estimateServiceItemSchema.parse(service)));
   const snapshot: EstimateAnalyticsSnapshot = {
     estimate: { id, slug, clientName, companyName, contactName, services },
@@ -141,5 +180,5 @@ export function createEstimateRevision(estimate: Estimate, branding: AnalyticsBr
         : { price: service.price, pricePt: service.pricePt, features: service.features, featuresPt: service.featuresPt },
     })),
   };
-  return { snapshot, slides, contentHash: fingerprint([ESTIMATE_ANALYTICS_RENDERER_VERSION, visible]) };
+  return { rendererVersion, snapshot, slides, contentHash: fingerprint([rendererVersion, visible]) };
 }

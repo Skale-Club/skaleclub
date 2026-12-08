@@ -73,7 +73,7 @@ export function isEstimateAnalyticsOrigin(req: Request): boolean {
 
 export function isExcludedEstimateRequest(req: Request): boolean {
   const userAgent = req.get("user-agent") ?? "";
-  return Object.hasOwn(req.query, "preview") ||
+  return Object.hasOwn(req.query, "preview") || req.query.slides === "1" ||
     /bot\b|crawler|spider|slackbot|facebookexternalhit|headless|fetcher|preview|curl\//i.test(userAgent) ||
     !userAgent ||
     req.get("sec-purpose")?.includes("prefetch") === true ||

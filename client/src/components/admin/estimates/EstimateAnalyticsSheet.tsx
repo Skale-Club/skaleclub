@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { formatReadingTime } from '@/lib/estimate-analytics';
 import type { EstimateWithStats } from '@shared/schema';
 import type { AnalyticsLanguage, EstimateAnalyticsSummaryResponse, EstimateAnalyticsSessionsResponse, EstimateAnalyticsHeatmapResponse, EstimateAnalyticsRevisionResponse } from '@shared/estimate-analytics';
-import { ESTIMATE_ANALYTICS_RENDERER_VERSION } from '@shared/estimate-analytics';
+import { isSupportedEstimateAnalyticsRenderer } from '@shared/estimate-analytics';
 import { analyticsCopy } from './analytics-copy';
 import { EstimateAnalyticsMap } from './EstimateAnalyticsMap';
 
@@ -46,7 +46,7 @@ export default function EstimateAnalyticsSheet({ estimate, onClose }: { estimate
   const available = summary.data?.available === true;
   const revisions = summary.data?.revisions ?? [];
   const mapRevisionId = revisionId || revisions[0]?.revisionId;
-  const mapSupported = revisions.find(revision => revision.revisionId === mapRevisionId)?.rendererVersion === ESTIMATE_ANALYTICS_RENDERER_VERSION;
+  const mapSupported = isSupportedEstimateAnalyticsRenderer(revisions.find(revision => revision.revisionId === mapRevisionId)?.rendererVersion ?? '');
   const mapLanguage: AnalyticsLanguage = language === 'pt-BR' || (!language && locale === 'pt') ? 'pt-BR' : 'en';
   const mapParams = new URLSearchParams({ ...dates, ...(device ? { device } : {}), language: mapLanguage, revisionId: mapRevisionId ?? '', slideKey }).toString();
   const inventory = useQuery({ queryKey: ['estimate-analytics-map-layouts', estimate.id, mapParams, generation], queryFn: () => read<EstimateAnalyticsHeatmapResponse>(`${base}/heatmap?${mapParams}`), enabled: available && tab === 'maps' && !!mapRevisionId && mapSupported });

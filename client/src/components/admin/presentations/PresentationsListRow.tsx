@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Layers, Trash2 } from 'lucide-react';
+import { Copy, ExternalLink, Layers, Presentation, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,7 @@ export type PresentationsListRowProps = {
   onCopyLink: (slug: string) => void;
   onDelete: (p: PresentationWithStats) => void;
   onOpenEditor: (id: string) => void;
+  onEditSlides: (id: string) => void;
 };
 
 export function PresentationsListRow({
@@ -46,6 +47,7 @@ export function PresentationsListRow({
   onCopyLink,
   onDelete,
   onOpenEditor,
+  onEditSlides,
 }: PresentationsListRowProps) {
   return (
     <div
@@ -145,6 +147,16 @@ export function PresentationsListRow({
           onClick={() => onOpenEditor(p.id)}
         >
           Open Editor
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1"
+          data-testid={`presentation-edit-slides-${p.id}`}
+          onClick={() => onEditSlides(p.id)}
+        >
+          <Presentation className="w-4 h-4" />
+          Edit slides
         </Button>
       </div>
     </div>

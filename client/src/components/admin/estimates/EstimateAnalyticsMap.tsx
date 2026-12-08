@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SectionContent, type PublicEstimate } from '@/pages/EstimateViewer';
-import { ESTIMATE_ANALYTICS_RENDERER_VERSION, type AnalyticsClickPoint, type AnalyticsSlideReading, type EstimateAnalyticsRevisionResponse, type AnalyticsLanguage } from '@shared/estimate-analytics';
+import { isSupportedEstimateAnalyticsRenderer, type AnalyticsClickPoint, type AnalyticsSlideReading, type EstimateAnalyticsRevisionResponse, type AnalyticsLanguage } from '@shared/estimate-analytics';
 import { projectAnalyticsPoint } from '@/lib/estimate-analytics';
 import type { AnalyticsCopy } from './analytics-copy';
 
@@ -28,7 +28,7 @@ export function EstimateAnalyticsMap(props: MapProps) {
   const [size, setSize] = useState({ available: 600, content: height });
   const [drawn, setDrawn] = useState(0);
   const slide = revision.slides.find(item => item.key === slideKey);
-  const supported = revision.rendererVersion === ESTIMATE_ANALYTICS_RENDERER_VERSION;
+  const supported = isSupportedEstimateAnalyticsRenderer(revision.rendererVersion);
   const scale = Math.min(1, size.available / width);
 
   useEffect(() => {
@@ -75,7 +75,11 @@ export function EstimateAnalyticsMap(props: MapProps) {
     } else if (attention) {
       const areas = [
         { el: root, seconds: attention.bodyDwellSeconds },
-        ...(['price', 'reference'] as const).flatMap(target => Array.from(root.querySelectorAll<HTMLElement>(`[data-analytics-target="${target}"]`)).map(el => ({ el, seconds: target === 'price' ? attention.priceDwellSeconds : attention.referenceDwellSeconds }))),
+        ...(['price', 'reference'] as const).flatMap(target => {
+          const matches = Array.from(root.querySelectorAll<HTMLElement>(`[data-analytics-target="${target}"]`));
+          // Category dwell does not identify which of several blocks was visible.
+          return matches.length === 1 ? [{ el: matches[0], seconds: target === 'price' ? attention.priceDwellSeconds : attention.referenceDwellSeconds }] : [];
+        }),
       ];
       const rect = root.getBoundingClientRect();
       const max = Math.max(1, ...areas.map(area => area.seconds));
@@ -119,9 +123,9 @@ export function EstimateAnalyticsMap(props: MapProps) {
           className="absolute left-0 top-0 border-0" style={{ width, height, transform: `scale(${scale})`, transformOrigin: '0 0' }} />
         {body && createPortal(
           <div style={{ width, height }}><div className="h-full w-full overflow-y-auto overscroll-contain estimate-slide" tabIndex={0} aria-label={copy.archivedSlide}>
-            <div ref={surface} data-analytics-surface className="relative min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-24 md:pb-20">
+            <div ref={surface} data-analytics-surface className="relative min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-32 md:pb-20">
               <div className="contents" inert><SectionContent index={slide.index} data={data} lang={language} siteSettings={branding} copyOverride={revision.snapshot.copy[language === 'pt-BR' ? 'pt' : 'en']} /></div>
-              <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
+              <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 z-30 h-full w-full" />
             </div>
           </div></div>, body)}
       </div>

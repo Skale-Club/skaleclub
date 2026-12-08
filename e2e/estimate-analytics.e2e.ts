@@ -8,24 +8,32 @@ import { chromium, firefox, webkit, type BrowserType } from 'playwright';
 import { createEstimatesHarness } from '../server/routes/__tests__/helpers/estimatesHarness.js';
 import { listen } from '../server/routes/__tests__/helpers/whiteboardsHarness.js';
 import { createEstimateRevision } from '../server/estimateAnalytics/identity.js';
+import { estimateToDeck } from '#shared/slides/convert.js';
 import { fakeBranding, fakeEstimate, fakeService } from '../server/estimateAnalytics/__tests__/fixtures.js';
-import { ESTIMATE_ANALYTICS_RENDERER_VERSION, estimateAnalyticsBatchSchema, estimateAnalyticsSessionSchema, type EstimateAnalyticsEvent, type EstimateAnalyticsHeatmapResponse, type EstimateAnalyticsSummaryResponse } from '#shared/estimate-analytics.js';
+import { estimateAnalyticsBatchSchema, estimateAnalyticsSessionSchema, type EstimateAnalyticsEvent, type EstimateAnalyticsHeatmapResponse, type EstimateAnalyticsSummaryResponse } from '#shared/estimate-analytics.js';
 
 const engines: Record<string, BrowserType> = { chromium, firefox, webkit };
+for (const renderer of ['legacy', 'slides'] as const) {
 for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
-  test(`proposal analytics collects qualified events and renders private historical maps (${engine})`, { timeout: 120_000 }, async () => {
+  test(`proposal analytics collects qualified events and renders private historical maps (${renderer}, ${engine})`, { timeout: 120_000 }, async () => {
     const harness = createEstimatesHarness();
     const estimate = fakeEstimate({ accessCode: null, note: null, services: [fakeService({ trackingId: randomUUID(), title: 'Archived website scope', reference: { url: 'https://example.test/reference', title: 'Example website' } })], thumbnailUrl: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>', thumbnailSignature: 'fake' });
     harness.rows.set(estimate.id, estimate);
-    const revision = createEstimateRevision(estimate, fakeBranding);
+    const deck = renderer === 'slides' ? estimateToDeck(estimate) : undefined;
+    if (deck) {
+      deck.slides.splice(3, 0, { id: 'extra-scope', kind: 'info', title: { en: 'Additional scope' }, blocks: [] });
+      deck.slides.splice(2, 0, { id: 'private-hidden-slide', kind: 'info', title: { en: 'Hidden draft' }, hidden: true, note: 'Private editor note', blocks: [] });
+    }
+    const revision = createEstimateRevision(estimate, fakeBranding, deck);
+    const rendererVersion = revision.rendererVersion;
     const revisionId = randomUUID(); const sessionId = randomUUID();
     const events = new Map<string, EstimateAnalyticsEvent>();
     const filters: string[] = [];
     let legacy = 0; let sessions = 0; let descriptorEnabled = true; let excludeEvents = false; let collectionPosts = 0;
     const app = express();
     app.use(express.json());
-    app.get(`/api/estimates/slug/${estimate.slug}`, (req, res) => res.json({ ...estimate, accessCode: undefined, hasAccessCode: false,
-      ...(!Object.hasOwn(req.query, 'preview') && descriptorEnabled ? { analytics: { schemaVersion: 1, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION, revisionId, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), slides: revision.slides, branding: fakeBranding, copy: revision.snapshot.copy } } : {}) }));
+    app.get(`/api/estimates/slug/${estimate.slug}`, (req, res) => res.json({ ...estimate, ...(deck ? { renderer: 'slides', deck } : {}), accessCode: undefined, hasAccessCode: false,
+      ...(!Object.hasOwn(req.query, 'preview') && req.query.slides !== '1' && descriptorEnabled ? { analytics: { schemaVersion: 1, rendererVersion, revisionId, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), slides: revision.slides, branding: fakeBranding, copy: revision.snapshot.copy } } : {}) }));
     app.post(`/api/estimates/slug/${estimate.slug}/view`, (_req, res) => { legacy++; res.sendStatus(204); });
     app.post(`/api/estimates/slug/${estimate.slug}/analytics/session`, (req, res) => {
       assert.equal(estimateAnalyticsSessionSchema.safeParse(req.body).success, true);
@@ -41,7 +49,7 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
     });
     const slideKey = revision.slides[2].key;
     const reading = { revisionId, slideKey, visitedSessions: 1, activeSeconds: 12, priceDwellSeconds: 5, referenceDwellSeconds: 3, bodyDwellSeconds: 12, referenceClicks: 1 };
-    const savedRevision = { revisionId, rendererVersion: ESTIMATE_ANALYTICS_RENDERER_VERSION, createdAt: new Date().toISOString(), slides: revision.slides };
+    const savedRevision = { revisionId, rendererVersion, createdAt: new Date().toISOString(), slides: revision.slides };
     app.get(`/api/estimates/${estimate.id}/analytics`, (req, res) => {
       filters.push(req.url);
       const result: EstimateAnalyticsSummaryResponse = { available: true, range: { from: '2026-12-01', to: '2026-12-07' }, revisions: [savedRevision], perSlide: [reading], summary: { countBasis: req.query.device ? 'event_participation' : 'qualified_opens', legacyOpens: 7, legacyLastViewedAt: null, qualifiedOpens: 1, lifetimeQualifiedOpens: 1, uniqueVisitors: 1, totalActiveSeconds: 12, lastViewedAt: new Date().toISOString(), referenceClicks: 1, deviceSplit: { mobile: 1, tablet: 0, desktop: 0 }, interest: { level: 'warm', reasons: ['reference_click'] } } };
@@ -125,7 +133,7 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       assert.ok((await panel.boundingBox())!.width <= 390);
       if (process.env.CI || process.env.E2E_SCREENSHOTS) {
         await mkdir('artifacts/estimate-ui', { recursive: true });
-        await admin.screenshot({ path: `artifacts/estimate-ui/${engine}-analytics-mobile.png` });
+        await admin.screenshot({ path: `artifacts/estimate-ui/${engine}-analytics-${renderer}-mobile.png` });
       }
       assert.deepEqual(errors, []);
       await admin.close();
@@ -137,4 +145,5 @@ for (const engine of (process.env.E2E_BROWSERS || 'chromium').split(',')) {
       assert.equal(legacy, legacyAfterOpen, 'a rejected detailed grant never falls back to legacy counting');
     } finally { await browser.close(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
   });
+}
 }

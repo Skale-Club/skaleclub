@@ -1,8 +1,20 @@
 import { z } from "zod";
 import type { EstimateServiceItem } from "./schema/estimates.js";
+import type { Deck } from "./slides/schema.js";
 
 export const ESTIMATE_ANALYTICS_SCHEMA_VERSION = 1;
-export const ESTIMATE_ANALYTICS_RENDERER_VERSION = "estimate-analytics-v1";
+export const ESTIMATE_ANALYTICS_RENDERER_VERSION = "estimate-analytics-v2";
+export const ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION = "estimate-analytics-deck-v1";
+export const ESTIMATE_ANALYTICS_SUPPORTED_RENDERERS = [
+  ESTIMATE_ANALYTICS_RENDERER_VERSION,
+  ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION,
+] as const;
+export type EstimateAnalyticsRendererVersion = (typeof ESTIMATE_ANALYTICS_SUPPORTED_RENDERERS)[number];
+
+export function isSupportedEstimateAnalyticsRenderer(version: string): version is EstimateAnalyticsRendererVersion {
+  return ESTIMATE_ANALYTICS_SUPPORTED_RENDERERS.some((supported) => supported === version);
+}
+
 export const ESTIMATE_ANALYTICS_MAX_EVENTS = 25;
 export const ESTIMATE_ANALYTICS_MAX_BATCH_BYTES = 32_768;
 export const ESTIMATE_ANALYTICS_SESSION_MS = 3_600_000;
@@ -21,7 +33,7 @@ export function analyticsDeviceForWidth(width: number): AnalyticsDevice {
 export const analyticsUuidSchema = z.uuid().transform((value) => value.toLowerCase());
 const viewportWidth = z.number().int().min(1).max(8192);
 const viewportHeight = z.number().int().min(1).max(8192);
-export const estimateAnalyticsSlideKeySchema = z.string().regex(/^(?:cover|about|closing|service:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/)
+export const estimateAnalyticsSlideKeySchema = z.string().regex(/^(?:cover|about|closing|(?:service|deck):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/)
   .transform((value) => value.toLowerCase());
 const base = {
   id: analyticsUuidSchema,
@@ -86,7 +98,7 @@ export interface AnalyticsSlide {
 
 export interface EstimateAnalyticsDescriptor {
   schemaVersion: typeof ESTIMATE_ANALYTICS_SCHEMA_VERSION;
-  rendererVersion: typeof ESTIMATE_ANALYTICS_RENDERER_VERSION;
+  rendererVersion: EstimateAnalyticsRendererVersion;
   revisionId: string;
   expiresAt: string;
   slides: AnalyticsSlide[];
@@ -141,6 +153,8 @@ export interface EstimateAnalyticsSnapshot {
     companyName: string | null;
     contactName: string | null;
     services: EstimateServiceItem[];
+    renderer?: "slides";
+    deck?: Deck;
   };
   branding: AnalyticsBranding;
   copy: typeof ESTIMATE_ANALYTICS_COPY;

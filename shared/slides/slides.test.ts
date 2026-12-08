@@ -6,6 +6,7 @@ import { estimateToDeck, presentationToDeck, ESTIMATE_LIBRARY_IDS } from "./conv
 import { parseInline, plainInline } from "./inline.js";
 import { deckSchema, parseSlideLink, slidesOfKind, localize, type Deck } from "./schema.js";
 import { validateDeck } from "./validate.js";
+import * as ops from "./ops.js";
 
 // Synthetic two-option estimate shaped like a real one (no client data).
 const services: EstimateServiceItem[] = [
@@ -16,7 +17,7 @@ const services: EstimateServiceItem[] = [
     description: "Everything this type of business needs on a website.", descriptionPt: "Tudo o que esse tipo de negócio precisa no site.",
     price: "$600", pricePt: "US$ 600",
     features: ["Your logo and colors.", "Mobile layouts."], featuresPt: ["Seu logo e cores.", "Layout para celular."],
-    reference: { url: "https://example.com/", title: "Example Painters", caption: "Example site", captionPt: "Site de exemplo", thumbnailUrl: "https://cdn.example.com/a.webp" },
+    reference: { url: "https://painters-site.test/", title: "Example Painters", caption: "Example site", captionPt: "Site de exemplo", thumbnailUrl: "https://cdn.painters-site.test/a.webp" },
   },
   {
     type: "catalog", sourceId: 15, order: 1, title: "Custom Website", titlePt: "Website personalizado",
@@ -195,4 +196,55 @@ test("validation reports schema errors with paths instead of throwing", () => {
 test("duplicate slide and block ids are rejected", () => {
   assert.equal(deckSchema.safeParse({ version: 1, slides: [{ id: "a", kind: "info", blocks: [] }, { id: "a", kind: "info", blocks: [] }] }).success, false);
   assert.equal(deckSchema.safeParse({ version: 1, slides: [{ id: "a", kind: "info", blocks: [{ id: "b", type: "text", text: { en: "x" } }, { id: "b", type: "text", text: { en: "y" } }] }] }).success, false);
+});
+
+test("granular ops add, patch, move, duplicate and remove without mutating the input", () => {
+  const start: Deck = {
+    version: 1,
+    slides: [
+      { id: "cover", kind: "cover", title: { en: "Acme" }, blocks: [] },
+      {
+        id: "info", kind: "info", title: { en: "How it works" }, subtitle: { en: "Steps" },
+        blocks: [
+          { id: "t1", type: "text", text: { en: "First" } },
+          { id: "t2", type: "text", text: { en: "Second" } },
+        ],
+      },
+    ],
+  };
+  const frozen = JSON.stringify(start);
+
+  const added = ops.addSlide(start, { kind: "closing", title: { en: "Thanks" } }, 1);
+  assert.deepEqual(added.slides.map((s) => s.id), ["cover", "closing", "info"]);
+
+  const patched = ops.updateSlide(added, "info", { subtitle: null, title: { en: "Steps", pt: "Etapas" } });
+  assert.equal(patched.slides[2].subtitle, undefined);
+  assert.deepEqual(patched.slides[2].title, { en: "Steps", pt: "Etapas" });
+  assert.throws(() => ops.updateSlide(added, "info", { id: "x" } as never), ops.DeckOpError);
+
+  const moved = ops.moveBlock(patched, "info", "t2", 0);
+  assert.deepEqual(moved.slides[2].blocks.map((b) => b.id), ["t2", "t1"]);
+  assert.throws(() => ops.updateBlock(moved, "info", "t1", { type: "bullets" }), ops.DeckOpError);
+
+  const copied = ops.duplicateSlide(moved, "info");
+  const copy = copied.slides[3];
+  assert.equal(copy.id, "info-copy");
+  assert.equal(new Set(copy.blocks.map((b) => b.id)).size, 2);
+  assert.ok(copy.blocks.every((b) => !["t1", "t2"].includes(b.id)));
+  assert.doesNotThrow(() => deckSchema.parse(copied));
+
+  const removed = ops.removeBlock(ops.removeSlide(copied, "closing"), "info", "t1");
+  assert.deepEqual(removed.slides.map((s) => s.id), ["cover", "info", "info-copy"]);
+  assert.deepEqual(removed.slides[1].blocks.map((b) => b.id), ["t2"]);
+  assert.throws(() => ops.addBlock(removed, "info", { type: "image", src: "javascript:alert(1)", alt: { en: "x" } }));
+  assert.equal(JSON.stringify(start), frozen);
+});
+
+test("placeholder links block a deck until they are replaced", () => {
+  const result = validateDeck(deckWith({
+    id: "m", kind: "media", title: { en: "Work", pt: "Trabalho" },
+    blocks: [{ id: "i", type: "image", src: "https://placehold.co/1200x800?text=Image", alt: { en: "Photo", pt: "Foto" } }],
+  }));
+  assert.ok(result.issues.some((i) => i.code === "invalid_link" && i.path === "slides.0.blocks.0.src"));
+  assert.equal(result.ok, false);
 });

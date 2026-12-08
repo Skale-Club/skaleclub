@@ -35,6 +35,7 @@ import {
 import { PresentationEditor } from './presentations/PresentationEditor';
 import { normalizePresentationSlug } from './presentations/presentationSlug';
 import { PresentationsListRow } from './presentations/PresentationsListRow';
+import { DeckEditor } from './slides/DeckEditor';
 import { CreatePresentationDialog } from './presentations/CreatePresentationDialog';
 import { GeneratePresentationDialog } from './presentations/GeneratePresentationDialog';
 import type { PresentationWithStats } from '@shared/schema';
@@ -44,6 +45,7 @@ export function PresentationsSection() {
   const { toast } = useToast();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [slidesPresentationId, setSlidesPresentationId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PresentationWithStats | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renamingTitle, setRenamingTitle] = useState('');
@@ -360,6 +362,7 @@ export function PresentationsSection() {
                 onCopyLink={handleCopyLink}
                 onDelete={setDeleteTarget}
                 onOpenEditor={setSelectedId}
+                onEditSlides={setSlidesPresentationId}
               />
             ))}
 
@@ -397,6 +400,14 @@ export function PresentationsSection() {
           </div>
         )}
       </AdminCard>
+
+      {slidesPresentationId !== null && (
+        <DeckEditor
+          documentType="presentation"
+          documentId={slidesPresentationId}
+          onClose={() => setSlidesPresentationId(null)}
+        />
+      )}
 
       {/* Delete confirmation */}
       {deleteTarget && (

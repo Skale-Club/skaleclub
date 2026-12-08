@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { ensureVisitorId } from '@/lib/attribution';
 import { AnalyticsQueue, ReadingClock, ANALYTICS_IDLE_MS, includeCanonicalOpen, isAnalyticsSession } from '@/lib/estimate-analytics';
 import {
-  ESTIMATE_ANALYTICS_OPEN_MS, ESTIMATE_ANALYTICS_RENDERER_VERSION,
+  ESTIMATE_ANALYTICS_OPEN_MS, isSupportedEstimateAnalyticsRenderer,
   ESTIMATE_ANALYTICS_SCHEMA_VERSION, ESTIMATE_ANALYTICS_SESSION_MS,
   type AnalyticsLanguage, type EstimateAnalyticsDescriptor, type EstimateAnalyticsEvent,
 } from '@shared/estimate-analytics';
@@ -21,7 +21,6 @@ type DwellTarget = 'body' | 'price' | 'reference';
 type EventPayload<T = EstimateAnalyticsEvent> = T extends EstimateAnalyticsEvent
   ? Omit<T, 'id' | 'offsetMs' | 'slideKey' | 'language' | 'viewportWidth' | 'viewportHeight'> : never;
 const uuid = () => crypto.randomUUID();
-const dimensions = () => ({ viewportWidth: Math.min(8192, Math.max(1, innerWidth)), viewportHeight: Math.min(8192, Math.max(1, innerHeight)) });
 const now = () => performance.now();
 
 /** First-party, best-effort telemetry only; never controls proposal rendering. */
@@ -35,7 +34,7 @@ export function useEstimateAnalytics(options: TrackingOptions) {
 
   useEffect(() => {
     const { descriptor, slug, enabled } = options;
-    if (!enabled || !descriptor || descriptor.rendererVersion !== ESTIMATE_ANALYTICS_RENDERER_VERSION
+    if (!enabled || !descriptor || !isSupportedEstimateAnalyticsRenderer(descriptor.rendererVersion)
       || typeof globalThis.crypto?.randomUUID !== 'function') return;
     if (mount.current?.slug === slug && mount.current.revision !== descriptor.revisionId) {
       // React Query may refresh the document in-place. Do not mix it into an old visit.
@@ -73,6 +72,15 @@ export function useEstimateAnalytics(options: TrackingOptions) {
     const controller = new AbortController();
     const endpoint = `/api/estimates/slug/${encodeURIComponent(slug)}/analytics`;
 
+    function dimensions() {
+      const rect = current.current.screenRef.current?.getBoundingClientRect();
+      // The 100dvh proposal can differ from innerHeight when mobile toolbars move.
+      return {
+        viewportWidth: Math.min(8192, Math.max(1, Math.ceil(rect?.width || innerWidth))),
+        viewportHeight: Math.min(8192, Math.max(1, Math.ceil(rect?.height || innerHeight))),
+      };
+    }
+
     function base() {
       const props = current.current;
       const slide = descriptor!.slides[props.activeIndex];
@@ -103,11 +111,11 @@ export function useEstimateAnalytics(options: TrackingOptions) {
       if (!clip) return ['body'];
       const result: DwellTarget[] = ['body'];
       for (const target of ['price', 'reference'] as const) {
-        const el = surface.querySelector<HTMLElement>(`[data-analytics-target="${target}"]`);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const height = Math.max(0, Math.min(rect.bottom, clip.bottom, innerHeight) - Math.max(rect.top, clip.top, 0));
-        if (rect.height > 0 && (height / rect.height >= 0.5 || height >= clip.height * 0.5)) result.push(target);
+        for (const el of surface.querySelectorAll<HTMLElement>(`[data-analytics-target="${target}"]`)) {
+          const rect = el.getBoundingClientRect();
+          const height = Math.max(0, Math.min(rect.bottom, clip.bottom, innerHeight) - Math.max(rect.top, clip.top, 0));
+          if (rect.height > 0 && (height / rect.height >= 0.5 || height >= clip.height * 0.5)) { result.push(target); break; }
+        }
       }
       return result;
     }

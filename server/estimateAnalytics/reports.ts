@@ -195,10 +195,15 @@ export class PostgresEstimateAnalyticsReports {
           SELECT 1 FROM public.estimate_analytics_sessions s
           JOIN public.estimate_analytics_revisions r ON r.id = s.revision_id
           JOIN public.estimate_analytics_events e ON e.session_id = s.id
-          WHERE ${eventWhere.text} AND e.type IN ('open', 'slide_enter', 'heartbeat') AND jsonb_array_length(r.slides) > 3
-          GROUP BY s.id, r.id
-          HAVING bool_or(e.slide_key = 'closing') AND
-            count(DISTINCT e.slide_key) FILTER (WHERE e.slide_key LIKE 'service:%') >= ceil((jsonb_array_length(r.slides) - 3) * 0.8)
+          JOIN LATERAL jsonb_to_recordset(r.slides) AS slide(key text, kind text) ON slide.key = e.slide_key
+          CROSS JOIN LATERAL (
+            SELECT count(*) AS total FROM jsonb_to_recordset(r.slides) AS manifest(kind text)
+            WHERE manifest.kind IN ('service', 'comparison')
+          ) content
+          WHERE ${eventWhere.text} AND e.type IN ('open', 'slide_enter', 'heartbeat') AND content.total > 0
+          GROUP BY s.id, r.id, content.total
+          HAVING bool_or(e.slide_key = (r.slides -> -1 ->> 'key')) AND
+            count(DISTINCT e.slide_key) FILTER (WHERE slide.kind IN ('service', 'comparison')) >= ceil(content.total * 0.8)
         ) AS qualified
       `, eventWhere.values),
       this.slideReadings(estimateId, range, filters),

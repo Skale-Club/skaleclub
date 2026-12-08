@@ -7,7 +7,7 @@ import { createEstimateRevision } from "../identity.js";
 import { PostgresEstimateAnalyticsStore } from "../postgresStore.js";
 import { PostgresEstimateAnalyticsReports } from "../reports.js";
 import type { EstimateAnalyticsRevision, GrantScope } from "../store.js";
-import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakeSessionInput } from "./fixtures.js";
+import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakePublishedDeck, fakeSessionInput } from "./fixtures.js";
 
 function disposableDatabase(): boolean {
   if (process.env.WHITEBOARDS_PG_TEST !== "1") return false;
@@ -234,5 +234,44 @@ describe("native estimate analytics on disposable PostgreSQL", { skip: !disposab
     assert.equal(contextual.qualifiedOpens, 0);
     assert.equal(contextual.referenceClicks, 0);
     assert.equal(contextual.lifetimeQualifiedOpens, 2);
+  });
+
+  it("authorizes published-deck events and derives completion from their ordered manifest", async () => {
+    const clock = (ms: number) => new Date(fakeEstimateDate.getTime() + ms);
+    const input = createEstimateRevision(estimate, fakeBranding, fakePublishedDeck());
+    const deckRevision = await store.prepareRevision({ ...input, estimateId: estimate.id }, clock(0), await readSourceRowVersion());
+    assert.ok(deckRevision);
+    const deckScope: GrantScope = {
+      ...scope, revisionId: deckRevision.id, gateVersion: deckRevision.gateVersion,
+    };
+    const session = await store.admitSession(deckScope, fakeSessionInput(deckRevision.id), clock(0));
+    assert.ok(session);
+    const batch = (events: EstimateAnalyticsBatch["events"]): EstimateAnalyticsBatch =>
+      ({ schemaVersion: 1, revisionId: deckRevision.id, sessionId: session.sessionId, events });
+    const [about, option, earlyClosing, finalComparison] = deckRevision.slides;
+    assert.deepEqual(await store.appendBatch(deckScope, batch([
+      fakeEvent("open", 2_000, {}, about.key),
+      fakeEvent("slide_enter", 3_000, {}, option.key),
+      fakeEvent("slide_enter", 4_000, {}, earlyClosing.key),
+    ]), clock(4_000)), { accepted: 3, duplicates: 0 });
+    const filters = { revisionId: deckRevision.id };
+    assert.ok(!(await reports.summary(estimate.id, date, filters, true, clock(4_000))).summary.interest.reasons.includes("read_to_end"));
+    assert.deepEqual(await store.appendBatch(deckScope, batch([
+      fakeEvent("slide_enter", 5_000, {}, finalComparison.key),
+    ]), clock(5_000)), { accepted: 1, duplicates: 0 });
+    assert.ok((await reports.summary(estimate.id, date, filters, true, clock(5_000))).summary.interest.reasons.includes("read_to_end"));
+  });
+
+  it("cannot prepare or admit an empty analytics revision", async () => {
+    const input = createEstimateRevision(estimate, fakeBranding, { version: 1, slides: [] });
+    assert.equal(await store.prepareRevision({ ...input, estimateId: estimate.id }, fakeEstimateDate, await readSourceRowVersion()), null);
+    const revisionId = randomUUID();
+    await pool.query(`
+      INSERT INTO public.estimate_analytics_revisions
+        (id, estimate_id, content_hash, renderer_version, snapshot, slides, created_at, last_granted_at)
+      VALUES ($1, $2, $3, $4, $5, '[]', $6, $6)
+    `, [revisionId, estimate.id, input.contentHash, input.rendererVersion, JSON.stringify(input.snapshot), fakeEstimateDate]);
+    const emptyScope = { ...scope, revisionId, gateVersion: 0 };
+    assert.equal(await store.admitSession(emptyScope, fakeSessionInput(revisionId), fakeEstimateDate), null);
   });
 });

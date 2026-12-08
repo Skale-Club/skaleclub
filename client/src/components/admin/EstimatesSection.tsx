@@ -38,6 +38,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { EstimateDialogForm } from './estimates/EstimateDialogForm';
 import { EstimateListRow } from './estimates/EstimateListRow';
 import { EstimateAccessCodeDialog } from './estimates/EstimateAccessCodeDialog';
+import { DeckEditor } from './slides/DeckEditor';
 const EstimateAnalyticsSheet = lazy(() => import('./estimates/EstimateAnalyticsSheet'));
 
 function normalizeEstimateSlug(value: string): string {
@@ -61,6 +62,7 @@ export function EstimatesSection() {
   const [editingEstimate, setEditingEstimate] = useState<Estimate | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Estimate | null>(null);
   const [analyticsEstimate, setAnalyticsEstimate] = useState<EstimateWithStats | null>(null);
+  const [slidesEstimateId, setSlidesEstimateId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [editingAccessCodeEstimate, setEditingAccessCodeEstimate] = useState<Estimate | null>(null);
@@ -351,6 +353,7 @@ export function EstimatesSection() {
                 onAnalytics={setAnalyticsEstimate}
                 onEditAccessCode={(est) => { setEditingAccessCodeEstimate(est); setAccessCodeValue(est.accessCode ?? ''); }}
                 onEdit={(est) => { setEditingEstimate(est); setIsDialogOpen(true); }}
+                onEditSlides={(est) => setSlidesEstimateId(est.id)}
                 onDelete={setDeleteTarget}
               />
             ))}
@@ -389,6 +392,14 @@ export function EstimatesSection() {
           </div>
         )}
       </AdminCard>
+
+      {slidesEstimateId !== null && (
+        <DeckEditor
+          documentType="estimate"
+          documentId={slidesEstimateId}
+          onClose={() => setSlidesEstimateId(null)}
+        />
+      )}
 
       {/* Delete confirmation AlertDialog */}
       {deleteTarget && (

@@ -8,10 +8,12 @@ import { registerEstimatesRoutes } from "../../routes/estimates.js";
 import { registerEstimateAnalyticsReads, registerEstimateAnalyticsWrites } from "../../routes/estimateAnalytics.js";
 import { createEstimateAnalyticsAccess } from "../access.js";
 import type { EstimateAnalyticsRevision, EstimateAnalyticsStore, GrantScope, RevisionInput } from "../store.js";
-import type { EstimateAnalyticsBatch, EstimateAnalyticsDescriptor } from "#shared/estimate-analytics.js";
-import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakeService, fakeSessionInput } from "./fixtures.js";
+import { ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION, ESTIMATE_ANALYTICS_RENDERER_VERSION, type EstimateAnalyticsBatch, type EstimateAnalyticsDescriptor } from "#shared/estimate-analytics.js";
+import type { Deck } from "#shared/slides/schema.js";
+import { fakeBranding, fakeEstimate, fakeEstimateDate, fakeEvent, fakePublishedDeck, fakeService, fakeSessionInput } from "./fixtures.js";
 
 const visitorAgent = "Mozilla/5.0 Test Browser";
+let testAddress = 0;
 
 async function setup(t: TestContext) {
   let estimate = { ...fakeEstimate(), analyticsRowVersion: "1" };
@@ -19,6 +21,8 @@ async function setup(t: TestContext) {
   let prepareCount = 0;
   let failPreparation = false;
   let failAppend = false;
+  let publishedDeck: Deck | undefined;
+  let deckReads = 0;
   let duringBranding: (() => void) | undefined;
   let adminLookup: (id: string) => Promise<boolean> = async (id) => id === "test-admin";
   const env: NodeJS.ProcessEnv = {
@@ -64,6 +68,7 @@ async function setup(t: TestContext) {
     recordEstimateView: async (id: number, ip?: string) => { legacy.push({ id, ip }); },
   });
   const app = express();
+  app.set("trust proxy", "loopback");
   app.use(express.json({ verify(req, _res, body) { req.rawBody = body; } }));
   app.use((req, _res, next) => {
     (req as unknown as { session: object }).session = req.get("x-test-admin") ? { userId: "test-admin" } : {};
@@ -74,7 +79,11 @@ async function setup(t: TestContext) {
     store, findEstimate: lookup, branding: async () => { duringBranding?.(); return fakeBranding; },
     isAdmin: (id) => adminLookup(id), env: () => env, now,
   });
-  registerEstimatesRoutes(app, access);
+  registerEstimatesRoutes(app, access, async (_type, id) => {
+    assert.equal(id, String(estimate.id));
+    deckReads++;
+    return publishedDeck ? { deck: publishedDeck, renderer: "slides" } : {};
+  });
   registerEstimateAnalyticsWrites(app, { store, access, env: () => env, now, throttle: () => false });
   registerEstimateAnalyticsReads(app);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
@@ -87,16 +96,20 @@ async function setup(t: TestContext) {
   });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const quote = `${origin}/api/estimates/slug/${estimate.slug}`;
+  const visitorHeaders = { "User-Agent": visitorAgent, "X-Forwarded-For": `192.0.2.${++testAddress}` };
   const get = (suffix = "", headers?: Record<string, string>) =>
-    fetch(quote + suffix, { headers: { "User-Agent": visitorAgent, ...headers } });
+    fetch(quote + suffix, { headers: { ...visitorHeaders, ...headers } });
   const post = (suffix: string, body: unknown, headers?: Record<string, string>) =>
     fetch(quote + suffix, {
-      method: "POST", headers: { "Content-Type": "application/json", "User-Agent": visitorAgent, Origin: origin, ...headers },
+      method: "POST", headers: { "Content-Type": "application/json", ...visitorHeaders, Origin: origin, ...headers },
       body: JSON.stringify(body),
     });
 
   return {
     get, post, env, legacy, recorded, getPrepareCount: () => prepareCount,
+    getDeckReads: () => deckReads,
+    getRevision: (id: string) => store.findRevision(estimate.id, id),
+    setPublishedDeck: (deck?: Deck) => { publishedDeck = deck; },
     adminGet: (suffix = "") => fetch(`${origin}/api/estimates/${estimate.id}/analytics${suffix}`),
     setEstimate: (patch: Partial<typeof estimate>) => {
       estimate = { ...estimate, ...patch, analyticsRowVersion: String(Number(estimate.analyticsRowVersion) + 1) };
@@ -173,6 +186,94 @@ test("gated quotes issue only scoped claims after unlock and preserve separate r
   api.env.ESTIMATE_ANALYTICS_ENABLED = "true";
   assert.equal((await api.post("/analytics/session", input, { Cookie: firstCookie.pair })).status, 204);
   assert.equal((await api.post("/view", {}, { Cookie: legacyCookie.pair })).status, 204);
+});
+
+test("published deck unlocks freeze the rendered slide order and retain prior revision claims", async (t) => {
+  const api = await setup(t);
+  const deck = fakePublishedDeck();
+  api.setPublishedDeck(deck);
+  const locked = await api.get();
+  assert.equal("deck" in await locked.json(), false);
+  assert.equal(api.getDeckReads(), 0);
+  assert.equal((await api.post("/verify-code", { code: "wrong" })).status, 401);
+  assert.equal(api.getDeckReads(), 0);
+
+  const unlocked = await api.post("/verify-code", { code: "demo-only" });
+  const payload = await unlocked.json() as { renderer: string; deck: Deck; analytics: EstimateAnalyticsDescriptor; services: unknown[] };
+  const { analytics: before } = payload;
+  assert.equal(payload.renderer, "slides");
+  assert.equal(before.rendererVersion, ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION);
+  assert.equal(payload.deck.slides.length, before.slides.length);
+  assert.equal(before.slides[1].titlePt, "Criar um site novo");
+  const frozen = await api.getRevision(before.revisionId);
+  assert.deepEqual(frozen?.snapshot.estimate.deck, payload.deck);
+  assert.deepEqual(payload.services, []);
+  assert.deepEqual(frozen?.snapshot.estimate.services, []);
+  assert.ok(!JSON.stringify(payload).includes("Sample website"));
+  assert.ok(!JSON.stringify(payload.deck).includes("Private slide note"));
+  assert.ok(!JSON.stringify(payload.deck).includes("Hidden draft wording"));
+  const originalCookie = cookie(unlocked, "estimate_grant_").pair;
+
+  const saved = fakePublishedDeck();
+  saved.slides[2].title = { en: "Build the updated option", pt: "Desenvolver a opção atualizada" };
+  api.setPublishedDeck(saved);
+  const updated = await api.post("/verify-code", { code: "demo-only" });
+  const { analytics: after } = await updated.json() as { analytics: EstimateAnalyticsDescriptor };
+  assert.notEqual(after.revisionId, before.revisionId);
+  assert.equal(after.slides[1].key, before.slides[1].key);
+  const started = await api.post("/analytics/session", fakeSessionInput(before.revisionId), { Cookie: originalCookie });
+  assert.equal(started.status, 200);
+  const { sessionId } = await started.json() as { sessionId: string };
+  const event = fakeEvent("slide_enter", 2_500, {}, before.slides[1].key);
+  const batch = { schemaVersion: 1, sessionId, revisionId: before.revisionId, events: [event] };
+  assert.equal((await api.post("/analytics/events", batch, { Cookie: originalCookie })).status, 200);
+  assert.equal(api.recorded[0].events[0].slideKey, before.slides[1].key);
+  api.rotateGate("replacement");
+  assert.equal((await api.post("/analytics/events", batch, { Cookie: originalCookie })).status, 204);
+});
+
+test("preview never issues proof or records a legacy view, even on deck lookup fallback", async (t) => {
+  const api = await setup(t);
+  api.setPublishedDeck(fakePublishedDeck());
+  const unlock = await api.post("/verify-code?slides=1", { code: "demo-only" });
+  const preview = await unlock.json();
+  assert.equal(preview.renderer, "slides");
+  assert.equal("analytics" in preview, false);
+  assert.deepEqual(unlock.headers.getSetCookie(), []);
+  api.setPublishedDeck();
+  const fallback = await api.post("/verify-code?slides=1", { code: "demo-only" });
+  const nativePreview = await fallback.json();
+  assert.equal("deck" in nativePreview, false);
+  assert.equal("analytics" in nativePreview, false);
+  assert.deepEqual(fallback.headers.getSetCookie(), []);
+  api.setEstimate({ accessCode: null });
+  assert.equal("analytics" in await (await api.get("?slides=1")).json(), false);
+  assert.equal((await api.post("/view?slides=1", {})).status, 204);
+  assert.equal((await api.post("/view?preview", {})).status, 204);
+  assert.equal(api.getPrepareCount(), 0);
+  assert.deepEqual(api.legacy, []);
+
+  api.setPublishedDeck(fakePublishedDeck());
+  const publicGet = await api.get();
+  const publicVerify = await api.post("/verify-code", {});
+  const direct = await publicGet.json();
+  assert.deepEqual(await publicVerify.json(), { success: true, ...direct });
+  assert.equal(direct.analytics.rendererVersion, ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION);
+});
+
+test("a previously published all-hidden deck falls back to visible native content and matching analytics", async (t) => {
+  const api = await setup(t);
+  api.setEstimate({ accessCode: null });
+  const deck = fakePublishedDeck();
+  api.setPublishedDeck({ ...deck, slides: deck.slides.map((slide) => ({ ...slide, hidden: true })) });
+  const response = await api.get();
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal("deck" in payload, false);
+  assert.equal("renderer" in payload, false);
+  assert.equal(payload.services[0].title, "Sample website");
+  assert.equal(payload.analytics.rendererVersion, ESTIMATE_ANALYTICS_RENDERER_VERSION);
+  assert.deepEqual(payload.analytics.slides.map((slide: { kind: string }) => slide.kind), ["cover", "about", "service", "closing"]);
 });
 
 test("a gate cycle during branding cannot turn an old unlock into a fresh grant", async (t) => {

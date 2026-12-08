@@ -2,8 +2,8 @@ import type { Express, Request, Response } from "express";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
-  ESTIMATE_ANALYTICS_MAX_BATCH_BYTES, ESTIMATE_ANALYTICS_RENDERER_VERSION, analyticsDeviceSchema, analyticsLanguageSchema, analyticsUuidSchema,
-  estimateAnalyticsBatchSchema, estimateAnalyticsSessionSchema, estimateAnalyticsSlideKeySchema,
+  ESTIMATE_ANALYTICS_MAX_BATCH_BYTES, analyticsDeviceSchema, analyticsLanguageSchema, analyticsUuidSchema,
+  estimateAnalyticsBatchSchema, estimateAnalyticsSessionSchema, estimateAnalyticsSlideKeySchema, isSupportedEstimateAnalyticsRenderer,
 } from "#shared/estimate-analytics.js";
 import { companySettings, users } from "#shared/schema.js";
 import { db, pool } from "../db.js";
@@ -176,7 +176,7 @@ export function registerEstimateAnalyticsReads(app: Express) {
     try {
       const revision = await store.findRevision(id, filters.data.revisionId);
       if (!revision) return res.sendStatus(404);
-      if (revision.rendererVersion !== ESTIMATE_ANALYTICS_RENDERER_VERSION) {
+      if (!isSupportedEstimateAnalyticsRenderer(revision.rendererVersion)) {
         return res.status(409).json({ message: "This revision cannot be rendered by the current heatmap" });
       }
       return res.json(await reports.heatmap(id, range, filters.data));

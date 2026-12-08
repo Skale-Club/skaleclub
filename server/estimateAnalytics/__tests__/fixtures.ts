@@ -3,6 +3,7 @@ import {
   ESTIMATE_ANALYTICS_SCHEMA_VERSION, type EstimateAnalyticsEvent, type EstimateAnalyticsSessionInput,
 } from "#shared/estimate-analytics.js";
 import type { Estimate, EstimateServiceItem } from "#shared/schema.js";
+import type { Deck } from "#shared/slides/schema.js";
 
 export const fakeEstimateDate = new Date("2026-12-01T12:00:00.000Z");
 export const fakeBranding = {
@@ -19,6 +20,26 @@ export function fakeEstimate(overrides: Partial<Estimate> = {}): Estimate {
     contactName: null, note: "Private draft note", services: [fakeService()],
     accessCode: "demo-only", thumbnailUrl: null, thumbnailSignature: null,
     createdAt: fakeEstimateDate, updatedAt: fakeEstimateDate, ...overrides,
+  };
+}
+
+export function fakePublishedDeck(): Deck {
+  return {
+    version: 1,
+    slides: [
+      { id: "about", kind: "info", title: { en: "About the project" }, blocks: [] },
+      { id: "not-public", kind: "info", hidden: true, title: { en: "Hidden draft wording" }, blocks: [] },
+      {
+        id: "website-option", kind: "option", title: { en: "Build a new website", pt: "Criar um site novo" },
+        note: "Private slide note", source: { librarySlideId: "private-library-key" },
+        blocks: [
+          { id: "price", type: "price", amount: { en: "$500" }, note: { en: "Due on launch" }, placement: "headline" },
+          { id: "example", type: "reference", title: { en: "Example project" }, url: "https://reference.example.test/" },
+        ],
+      },
+      { id: "mid-deck-closing", kind: "closing", title: { en: "Contact us" }, blocks: [] },
+      { id: "comparison", kind: "comparison", title: { en: "Compare options", pt: "Comparar opções" }, blocks: [] },
+    ],
   };
 }
 

@@ -64,7 +64,7 @@ async function saveFailure(engine: string, error: unknown, pages: PageLog[]) {
 
 async function openProtectedEstimate(page: Page, proposalUrl: string, estimateUrl: string) {
   const [response] = await Promise.all([
-    page.waitForResponse((candidate) => candidate.url() === estimateUrl && candidate.request().method() === "GET"),
+    page.waitForResponse((candidate) => candidate.url().split('?')[0] === estimateUrl && candidate.request().method() === "GET"),
     page.goto(proposalUrl),
   ]);
   assert.equal(response.status(), 200, "protected estimate GET from the browser");
