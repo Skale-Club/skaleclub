@@ -65,7 +65,7 @@ function DeckComparison({ block, dl, title }: { block: ComparisonBlock; dl: Deck
   const t = copy[dl];
   const hasPrices = block.priceRow !== 'none' && block.columns.some((c) => c.price);
   const priceRow = (
-    <tr className="align-top">
+    <tr data-analytics-target="price" className="align-top">
       <th scope="row" className="p-2 text-xs font-semibold leading-relaxed text-zinc-300 sm:p-4 sm:text-sm">{t.price}</th>
       {block.columns.map((column, index) => (
         <td key={index} className="border-l border-white/10 p-2 text-sm font-semibold leading-snug text-sky-200 sm:p-4 sm:text-xl">
@@ -207,7 +207,7 @@ export function DeckSlide({ slide, lang, label, siteSettings }: DeckSlideProps) 
       case 'price': {
         const note = block.note ? tx(block.note) : '';
         return (
-          <div key={block.id} className={block.placement === 'headline' ? 'mb-8 lg:mb-10' : 'mb-4'}>
+          <div key={block.id} data-analytics-target="price" className={block.placement === 'headline' ? 'mb-8 lg:mb-10' : 'mb-4'}>
             <p
               className={block.placement === 'headline'
                 ? cn('text-4xl font-semibold text-white', wide ? 'text-sky-100 lg:text-5xl' : 'md:text-5xl lg:text-6xl')

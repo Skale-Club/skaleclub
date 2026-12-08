@@ -1,7 +1,7 @@
 import { storage } from "../storage.js";
 import { getDeck, saveDeck, type StoredDeck } from "./store.js";
 import { estimateToDeck, presentationToDeck } from "#shared/slides/convert.js";
-import type { Deck } from "#shared/slides/schema.js";
+import { hasVisibleDeckSlides, type Deck } from "#shared/slides/schema.js";
 import { validateDeck, type DeckIssue, type DeckValidation } from "#shared/slides/validate.js";
 import type { DeckDocumentType, DeckRenderer, DeckRevisionSource } from "#shared/schema/decks.js";
 
@@ -130,11 +130,16 @@ export async function publicDeckFields(
   documentId: string,
   preview: boolean,
   legacyDeck: () => Deck,
-): Promise<{ deck: Deck; renderer: "slides" } | Record<string, never>> {
+): Promise<{ deck: Deck; renderer: "slides" } | { deck?: never; renderer?: never }> {
   try {
     const stored = await getDeck(documentType, documentId);
-    if (stored && (stored.renderer === "slides" || preview)) return { deck: stored.deck, renderer: "slides" };
-    if (!stored && preview) return { deck: legacyDeck(), renderer: "slides" };
+    if (stored && (stored.renderer === "slides" || preview) && hasVisibleDeckSlides(stored.deck)) {
+      return { deck: stored.deck, renderer: "slides" };
+    }
+    if (!stored && preview) {
+      const deck = legacyDeck();
+      if (hasVisibleDeckSlides(deck)) return { deck, renderer: "slides" };
+    }
   } catch (err) {
     console.warn(`[decks] ${documentType} ${documentId} deck lookup failed, using the legacy viewer:`, err instanceof Error ? err.message : err);
   }

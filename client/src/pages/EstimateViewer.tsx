@@ -19,6 +19,9 @@ import type { CompanySettings, EstimateServiceItem } from '@shared/schema';
 import type { Deck, Slide } from '@shared/slides/schema';
 import { brandPageTitle } from '@shared/seoTitle';
 import { parseEstimateWebUrl } from '@shared/estimate-web-url';
+import { ESTIMATE_ANALYTICS_COPY, ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION, ESTIMATE_ANALYTICS_RENDERER_VERSION, type EstimateAnalyticsDescriptor } from '@shared/estimate-analytics';
+import { useEstimateAnalytics } from '@/hooks/use-estimate-analytics';
+import { selectAnalyticsCountingMode } from '@/lib/estimate-analytics';
 
 export interface PublicEstimate {
   id: number;
@@ -30,6 +33,7 @@ export interface PublicEstimate {
   services: EstimateServiceItem[];
   createdAt: string | null;
   hasAccessCode: boolean;
+  analytics?: EstimateAnalyticsDescriptor;
   /** Present when the estimate uses the slide-deck renderer (or `?slides=1` preview). */
   deck?: Deck;
   renderer?: 'slides';
@@ -59,7 +63,11 @@ function hasFullEstimateData(d: EstimateSlugResponse): d is PublicEstimate {
 // `?slides=1` asks the server for the deck model so it can be previewed before
 // an estimate is switched to the new viewer.
 function slidesPreviewQuery(): string {
-  return new URLSearchParams(window.location.search).get('slides') === '1' ? '?slides=1' : '';
+  const current = new URLSearchParams(window.location.search);
+  const query = new URLSearchParams();
+  if (current.get('slides') === '1') query.set('slides', '1');
+  if (current.has('preview')) query.set('preview', '1');
+  return query.size ? `?${query}` : '';
 }
 
 /** Deck slides the viewer shows (hidden ones are skipped). */
@@ -210,10 +218,7 @@ const slideVariants = {
 
 const i18n = {
   en: {
-    proposalFor: 'Proposal for',
-    about: 'About Skale Club',
-    tagline: 'We help businesses grow smarter.',
-    aboutBody: 'Skale Club is a company that helps businesses automate growth, close more deals, and deliver standout client experiences.',
+    ...ESTIMATE_ANALYTICS_COPY.en,
     orientation: 'Proposed work',
     orientationBody: 'Review the scope, price, and website references for the proposed work.',
     options: 'Project options',
@@ -221,14 +226,9 @@ const i18n = {
     serviceOf: (n: number, total: number) => `Service ${n} of ${total}`,
     optionOf: (n: number, total: number) => `Option ${n} of ${total}`,
     comparison: 'Compare options',
-    closing: "Let's grow your business.",
-    closingBody: 'Ready when you are.',
   },
   pt: {
-    proposalFor: 'Proposta para',
-    about: 'Sobre a Skale Club',
-    tagline: 'Ajudamos empresas a crescerem de forma mais inteligente.',
-    aboutBody: 'A Skale Club é uma agência de marketing digital e vendas que ajuda empresas a automatizar o crescimento, fechar mais negócios e oferecer experiências excepcionais aos clientes.',
+    ...ESTIMATE_ANALYTICS_COPY.pt,
     orientation: 'Trabalho proposto',
     orientationBody: 'Confira o escopo, os valores e os sites de referência do trabalho proposto.',
     options: 'Opções para o projeto',
@@ -236,13 +236,11 @@ const i18n = {
     serviceOf: (n: number, total: number) => `Serviço ${n} de ${total}`,
     optionOf: (n: number, total: number) => `Opção ${n} de ${total}`,
     comparison: 'Compare as opções',
-    closing: 'Vamos fazer seu negócio crescer.',
-    closingBody: 'Quando você estiver pronto, nós estamos.',
   },
 };
 
 /** Top label for a deck slide: "Option n of N", "Service n of N" or the comparison label. */
-function deckSlideLabel(slides: Slide[], index: number, t: typeof i18n.en): string | null {
+function deckSlideLabel(slides: Slide[], index: number, t: Pick<typeof i18n.en, 'comparison' | 'serviceOf' | 'optionOf'>): string | null {
   const slide = slides[index];
   if (!slide) return null;
   if (slide.kind === 'comparison') return t.comparison;
@@ -258,8 +256,11 @@ function deckSlideLabel(slides: Slide[], index: number, t: typeof i18n.en): stri
 // slide while the reader is still scrolling (momentum): wait for a pause.
 const SCROLL_PAUSE_MS = 700;
 
-export function SectionContent({ index, data, lang, siteSettings }: { index: number; data: PublicEstimate; lang: 'en' | 'pt-BR'; siteSettings?: Pick<CompanySettings, 'companyName' | 'logoAvatarFull' | 'logoDark' | 'logoMain' | 'logoAvatarMark' | 'logoIcon'> | null }) {
-  const t = lang === 'pt-BR' ? i18n.pt : i18n.en;
+export type EstimateStaticCopy = Record<keyof typeof ESTIMATE_ANALYTICS_COPY.en, string>;
+export function SectionContent({ index, data, lang, siteSettings, copyOverride }: { index: number; data: PublicEstimate; lang: 'en' | 'pt-BR'; siteSettings?: Pick<CompanySettings, 'companyName' | 'logoAvatarFull' | 'logoDark' | 'logoMain' | 'logoAvatarMark' | 'logoIcon'> | null; copyOverride?: Partial<EstimateStaticCopy> }) {
+  const t = { ...(lang === 'pt-BR' ? i18n.pt : i18n.en), ...copyOverride };
+  const slides = visibleDeckSlides(data);
+  if (slides) return slides[index] ? <DeckSlide slide={slides[index]} lang={lang} label={deckSlideLabel(slides, index, lang === 'pt-BR' ? i18n.pt : i18n.en)} siteSettings={siteSettings} /> : null;
 
   const gradientOverlay = (
     <div className="absolute inset-0 bg-gradient-to-b from-zinc-800/20 to-transparent pointer-events-none" />
@@ -396,7 +397,7 @@ export function SectionContent({ index, data, lang, siteSettings }: { index: num
                 {overview}
                 {/* Explainer and terms slides after the options carry no price headline. */}
                 {serviceLabel !== null && (
-                  <p className={cn('text-4xl font-semibold text-white', reference ? 'mb-5 text-sky-100 lg:text-5xl' : 'mb-8 md:text-5xl lg:mb-10 lg:text-6xl')}>{priceLabel}</p>
+                  <p data-analytics-target="price" className={cn('text-4xl font-semibold text-white', reference ? 'mb-5 text-sky-100 lg:text-5xl' : 'mb-8 md:text-5xl lg:mb-10 lg:text-6xl')}>{priceLabel}</p>
                 )}
                 {featuresLabel.length > 0 && (
                   <ul className={cn(reference ? 'space-y-2.5' : 'space-y-3 lg:space-y-4')}>
@@ -452,6 +453,8 @@ export default function EstimateViewer() {
 
   const { slug } = useParams<{ slug: string }>();
   const hasTrackedView = useRef(false);
+  const countingMode = useRef<{ slug: string; mode: 'legacy' | 'detailed' } | null>(null);
+  const screenRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lastScrollAtRef = useRef(0);
   const scrollCleanupRef = useRef<(() => void) | null>(null);
@@ -490,6 +493,13 @@ export default function EstimateViewer() {
     : hasFullEstimateData(data)
       ? data
       : unlockedEstimate ?? undefined;
+  if (content) {
+    const selected = selectAnalyticsCountingMode(countingMode.current, slug ?? '', Boolean(content.analytics));
+    if (selected !== countingMode.current) {
+      countingMode.current = selected;
+      hasTrackedView.current = false;
+    }
+  }
   // Initial slide is read from the URL hash (1-based, e.g. #3 = slide 3).
   // Falls back to 0 (cover) when hash is missing or invalid. Refresh and
   // browser back/forward both restore the slide via the hashchange handler below.
@@ -522,22 +532,32 @@ export default function EstimateViewer() {
 
   const { mutate: trackView } = useMutation({
     mutationFn: async () => {
-      await fetch(`/api/estimates/slug/${encodeURIComponent(data!.slug)}/view`, { method: 'POST' });
+      await fetch(`/api/estimates/slug/${encodeURIComponent(data!.slug)}/view${slidesPreviewQuery()}`, { method: 'POST' });
     },
   });
 
-  const isPreview = new URLSearchParams(window.location.search).has('preview');
+  const previewQuery = new URLSearchParams(window.location.search);
+  const isPreview = previewQuery.has('preview') || previewQuery.get('slides') === '1';
+  const deckSlides = visibleDeckSlides(content);
+  const total = content ? (deckSlides ? deckSlides.length : 2 + content.services.length + 1) : 0;
+  const expectedRenderer = deckSlides ? ESTIMATE_ANALYTICS_DECK_RENDERER_VERSION : ESTIMATE_ANALYTICS_RENDERER_VERSION;
 
   useEffect(() => {
     if (isPreview) return;
+    if (countingMode.current?.mode !== 'legacy') return;
     if (data && (!data.hasAccessCode || isUnlocked) && !hasTrackedView.current) {
       hasTrackedView.current = true;
       trackView();
     }
-  }, [data, isUnlocked]);
+  }, [data, isUnlocked, content?.analytics]);
 
-  const deckSlides = visibleDeckSlides(content);
-  const total = content ? (deckSlides ? deckSlides.length : 2 + content.services.length + 1) : 0;
+  useEstimateAnalytics({ slug: slug ?? '', descriptor: content?.analytics,
+    enabled: Boolean(content && !isPreview && countingMode.current?.mode === 'detailed' && content.analytics?.rendererVersion === expectedRenderer && content.analytics?.slides.length === total),
+    language: lang, activeIndex, screenRef, scrollRef: scrollContainerRef });
+  const viewerBranding = content?.analytics?.branding
+    ? { ...content.analytics.branding, companyName: content.analytics.branding.companyName ?? 'Skale Club' }
+    : siteSettings;
+  const viewerCopy = content?.analytics?.copy?.[lang === 'pt-BR' ? 'pt' : 'en'];
 
   useEffect(() => {
     if (!data) return;
@@ -820,10 +840,11 @@ export default function EstimateViewer() {
 
       {/* Slide area — outer keeps overflow-hidden so motion.div animations stay clipped;
           the inner scroll container handles overflow per slide when content is too tall. */}
-      <div data-testid="estimate-screen-slide" className="absolute inset-0 flex items-center justify-center overflow-hidden estimate-slide-area">
+      <div ref={screenRef} data-testid="estimate-screen-slide" className="absolute inset-0 flex items-center justify-center overflow-hidden estimate-slide-area">
         <AnimatePresence mode="wait" custom={direction}>
           <motion.div
             key={activeIndex}
+            data-analytics-slide-index={activeIndex}
             custom={direction}
             variants={slideVariants}
             initial="enter"
@@ -836,19 +857,8 @@ export default function EstimateViewer() {
               ref={setScrollContainer}
               className="h-full w-full overflow-y-auto overscroll-contain estimate-slide"
             >
-              <div className="min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-32 md:pb-20">
-                {deckSlides ? (
-                  deckSlides[activeIndex] && (
-                    <DeckSlide
-                      slide={deckSlides[activeIndex]}
-                      lang={lang}
-                      label={deckSlideLabel(deckSlides, activeIndex, lang === 'pt-BR' ? i18n.pt : i18n.en)}
-                      siteSettings={siteSettings}
-                    />
-                  )
-                ) : (
-                  <SectionContent index={activeIndex} data={content} lang={lang} siteSettings={siteSettings} />
-                )}
+              <div data-analytics-surface className="min-h-full flex items-center justify-center px-12 md:px-28 pt-16 pb-32 md:pb-20">
+                <SectionContent index={activeIndex} data={content} lang={lang} siteSettings={viewerBranding} copyOverride={viewerCopy} />
               </div>
             </div>
           </motion.div>
@@ -857,16 +867,7 @@ export default function EstimateViewer() {
       <div className="estimate-print-deck" data-testid="estimate-print-deck">
         {Array.from({ length: total }, (_, index) => (
           <section key={index} className="estimate-print-page">
-            {deckSlides ? (
-              <DeckSlide
-                slide={deckSlides[index]}
-                lang={lang}
-                label={deckSlideLabel(deckSlides, index, lang === 'pt-BR' ? i18n.pt : i18n.en)}
-                siteSettings={siteSettings}
-              />
-            ) : (
-              <SectionContent index={index} data={content} lang={lang} siteSettings={siteSettings} />
-            )}
+            <SectionContent index={index} data={content} lang={lang} siteSettings={viewerBranding} copyOverride={viewerCopy} />
           </section>
         ))}
       </div>

@@ -259,3 +259,7 @@ export function makeText(en: string, pt?: string): LocalizedText {
 export function slidesOfKind(deck: Deck, kind: SlideKind): Slide[] {
   return deck.slides.filter((slide) => slide.kind === kind && !slide.hidden);
 }
+
+export function hasVisibleDeckSlides(deck: Deck): boolean {
+  return deck.slides.some((slide) => !slide.hidden);
+}

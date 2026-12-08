@@ -64,7 +64,7 @@ async function saveFailure(engine: string, error: unknown, pages: PageLog[]) {
 
 async function openProtectedEstimate(page: Page, proposalUrl: string, estimateUrl: string) {
   const [response] = await Promise.all([
-    page.waitForResponse((candidate) => candidate.url() === estimateUrl && candidate.request().method() === "GET"),
+    page.waitForResponse((candidate) => candidate.url().split('?')[0] === estimateUrl && candidate.request().method() === "GET"),
     page.goto(proposalUrl),
   ]);
   assert.equal(response.status(), 200, "protected estimate GET from the browser");
@@ -150,7 +150,8 @@ for (const engine of (process.env.E2E_BROWSERS || "chromium").split(",")) {
         });
         assert.equal(created.status(), 201);
         const estimate = (await created.json()) as Estimate;
-        assert.deepEqual(estimate.services, services);
+        assert.deepEqual(estimate.services.map(({ trackingId, ...service }) => service), services);
+        for (const service of estimate.services) assert.match(service.trackingId ?? '', /^[0-9a-f-]{36}$/i);
 
         await admin.goto(`${baseUrl}/admin/estimates`);
         await admin.getByRole("button", { name: "Edit estimate", exact: true }).click();

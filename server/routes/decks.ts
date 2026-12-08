@@ -4,6 +4,7 @@ import { requireAdmin } from "./_shared.js";
 import {
   DeckConflictError,
   DeckNotFoundError,
+  EmptyPublishedDeckError,
   getDeck,
   getDeckRevision,
   listDeckRevisions,
@@ -45,6 +46,7 @@ function fail(res: Response, err: unknown) {
     return res.status(409).json({ message: "The deck changed since you opened it", currentRevision: err.currentRevision });
   }
   if (err instanceof DeckNotFoundError) return res.status(404).json({ message: err.message });
+  if (err instanceof EmptyPublishedDeckError) return res.status(422).json({ message: err.message });
   if (err instanceof DeckDocumentError) return res.status(err.status).json({ message: err.message });
   if (err instanceof z.ZodError) return res.status(400).json({ message: "Invalid request", errors: err.issues });
   console.error("[decks] request failed:", err);

@@ -1,6 +1,6 @@
 import { partialUpdateSchema } from "#shared/partial-update-schema.js";
 import { routeParam } from "../lib/routeParam.js";
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import crypto from "crypto";
 import { storage } from "../storage.js";
 import { insertEstimateSchema, type Estimate } from "#shared/schema.js";
@@ -8,6 +8,8 @@ import { requireAdmin, sendError } from "./_shared.js";
 import { rateLimit, rateLimitMiddleware, normalizeIpKey } from "../lib/rateLimit.js";
 import { randomSlugSuffix } from "../lib/slug.js";
 import { z } from "zod";
+import { estimateAnalyticsAccess } from "./estimateAnalytics.js";
+import { createServiceTrackingIds, InvalidServiceTrackingIdError, publicEstimateDeck, reconcileServiceTrackingIds, servicesWithTrackingIds } from "../estimateAnalytics/identity.js";
 import { publicDeckFields } from "../decks/documents.js";
 import { estimateToDeck } from "#shared/slides/convert.js";
 import { getEstimatePreviewRow, renderEstimatePreviewPng } from "../seo/estimatePreview.js";
@@ -70,24 +72,9 @@ function normalizeCustomSlug(slug: string): string {
 // Strips access_code + thumbnail fields from an estimate for client consumption
 // (D-07, RESEARCH pitfall 1). Used for both the public (no-gate) slug response
 // and the post-unlock verify-code response - same shape either way.
-function toPublicEstimate(estimate: any) {
-  const { accessCode, thumbnailUrl, thumbnailSignature, ...publicEstimate } = estimate;
+function toPublicEstimate(estimate: Estimate & { analyticsRowVersion?: string }) {
+  const { accessCode, thumbnailUrl, thumbnailSignature, analyticsRowVersion, ...publicEstimate } = estimate;
   return { ...publicEstimate, hasAccessCode: Boolean(accessCode) };
-}
-
-// Shared slide deck (slide system): see publicDeckFields.
-async function withDeck(publicEstimate: Record<string, unknown>, estimate: Estimate, preview: boolean) {
-  const fields = await publicDeckFields("estimate", String(estimate.id), preview, () => estimateToDeck({
-    clientName: estimate.clientName,
-    companyName: estimate.companyName,
-    contactName: estimate.contactName,
-    services: estimate.services ?? [],
-  }));
-  return { ...publicEstimate, ...fields };
-}
-
-function wantsDeckPreview(req: { query: Record<string, unknown> }): boolean {
-  return req.query.slides === "1";
 }
 
 // `req.ip` only. Reading the leftmost X-Forwarded-For entry let a caller pick
@@ -114,11 +101,29 @@ function isVerifyCodeRateLimited(ip: string): boolean {
   return rateLimit(`verify:${normalizeIpKey(ip)}`, { limit: 10, windowMs: 5 * 60_000 });
 }
 
-export function registerEstimatesRoutes(app: Express) {
+export function registerEstimatesRoutes(app: Express, analyticsAccess = estimateAnalyticsAccess, loadPublicDeck = publicDeckFields) {
+  async function preparePublicEstimate(req: Request, res: Response, estimate: Estimate & { analyticsRowVersion?: string }, gateVerified = false) {
+    const { deck } = await loadPublicDeck("estimate", String(estimate.id), req.query.slides === "1", () => estimateToDeck({
+      clientName: estimate.clientName,
+      companyName: estimate.companyName,
+      contactName: estimate.contactName,
+      services: estimate.services ?? [],
+    }));
+    const visibleDeck = deck && publicEstimateDeck(deck);
+    const publicDeck = visibleDeck?.slides.length ? visibleDeck : undefined;
+    const analytics = await analyticsAccess.prepare(req, res, estimate, gateVerified, publicDeck);
+    return {
+      ...toPublicEstimate(estimate),
+      ...(publicDeck ? { deck: publicDeck, renderer: "slides" as const, services: [] } : {}),
+      ...(analytics ? { analytics } : {}),
+    };
+  }
+
   // Public slug endpoint registered first to avoid Express matching "slug" as an :id value
   app.get("/api/estimates/slug/:slug", async (req, res) => {
     try {
-      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"));
+      res.set("Cache-Control", "private, no-store");
+      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"), true);
       if (!estimate) return res.status(404).json({ message: "Estimate not found" });
       // Gated estimates: enforce the access-code wall server-side (SEC-01). Only
       // minimal, non-confidential metadata needed to render the gate is returned -
@@ -133,7 +138,7 @@ export function registerEstimatesRoutes(app: Express) {
         });
       }
       // No gate set - full public estimate, minus access_code/thumbnail fields.
-      res.json(await withDeck(toPublicEstimate(estimate), estimate, wantsDeckPreview(req)));
+      res.json(await preparePublicEstimate(req, res, estimate));
     } catch (err) {
       console.error("[estimates] GET /api/estimates/slug/:slug failed:", err);
       res.status(500).json({ message: "Failed to load estimate" });
@@ -163,10 +168,12 @@ export function registerEstimatesRoutes(app: Express) {
 
   app.post("/api/estimates/slug/:slug/view", rateLimitMiddleware({ limit: 10, windowMs: 60_000 }), async (req, res) => {
     try {
-      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"));
-      if (!estimate) return res.status(404).json({ message: "Estimate not found" });
-      const ipAddress = (req.ip || '').toString() || undefined;
-      await storage.recordEstimateView(estimate.id, ipAddress);
+      res.set("Cache-Control", "private, no-store");
+      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"), true);
+      if (!estimate || !await analyticsAccess.allowLegacy(req, estimate)) return res.sendStatus(204);
+      // This compatibility route records unqualified opens only. Never add a
+      // corresponding row for an event from the detailed analytics endpoint.
+      await storage.recordEstimateView(estimate.id);
       res.json({ success: true });
     } catch (err) {
       console.error("[estimates] POST /api/estimates/slug/:slug/view failed:", err);
@@ -176,22 +183,20 @@ export function registerEstimatesRoutes(app: Express) {
 
   app.post("/api/estimates/slug/:slug/verify-code", async (req, res) => {
     try {
+      res.set("Cache-Control", "private, no-store");
       const ip = getRequestIp(req);
       if (isVerifyCodeRateLimited(ip)) {
         return res.status(429).json({ message: "Too many attempts. Please try again later." });
       }
       const { code } = req.body as { code?: unknown };
-      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"));
+      const estimate = await storage.getEstimateBySlug(routeParam(req, "slug"), true);
       if (!estimate) return res.status(404).json({ message: "Estimate not found" });
-      // No gate set: the slug route is the only way in, same shape as the
-      // public slug endpoint.
-      if (!estimate.accessCode) return res.json({ success: true, ...(await withDeck(toPublicEstimate(estimate), estimate, wantsDeckPreview(req))) });
       // Constant-time comparison (NOT bcrypt: codes must be readable for GHL automation)
       const provided = typeof code === "string" ? code : "";
-      if (!isValidAccessCode(estimate.accessCode, provided)) {
+      if (estimate.accessCode && !isValidAccessCode(estimate.accessCode, provided)) {
         return res.status(401).json({ message: "Incorrect code" });
       }
-      res.json({ success: true, ...(await withDeck(toPublicEstimate(estimate), estimate, wantsDeckPreview(req))) });
+      res.json({ success: true, ...(await preparePublicEstimate(req, res, estimate, true)) });
     } catch (err) {
       console.error("[estimates] POST /api/estimates/slug/:slug/verify-code failed:", err);
       res.status(500).json({ message: "Failed to verify access code" });
@@ -204,7 +209,9 @@ export function registerEstimatesRoutes(app: Express) {
       const offset = parseListParam(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
       const search = req.query.search as string | undefined;
       const result = await storage.listEstimates(limit, offset, search);
-      res.json(result);
+      res.json({ ...result, data: result.data.map((estimate) => ({
+        ...estimate, services: servicesWithTrackingIds(estimate.id, estimate.services),
+      })) });
     } catch (err) {
       console.error("[estimates] GET /api/estimates failed:", err);
       res.status(500).json({ message: "Failed to load estimates" });
@@ -219,7 +226,7 @@ export function registerEstimatesRoutes(app: Express) {
         return res.status(400).json({ message: "Validation error", errors: parsed.error.issues });
       }
       const slug = await buildUniqueEstimateSlug(parsed.data);
-      const estimate = await storage.createEstimate({ ...parsed.data, slug });
+      const estimate = await storage.createEstimate({ ...parsed.data, slug, services: createServiceTrackingIds(parsed.data.services) });
       res.status(201).json(estimate);
     } catch (err) {
       sendError(res, err, "Failed to create estimate");
@@ -236,6 +243,9 @@ export function registerEstimatesRoutes(app: Express) {
       const existing = await storage.getEstimate(Number(routeParam(req, "id")));
       if (!existing) return res.status(404).json({ message: "Estimate not found" });
       const updateData = { ...parsed.data };
+      if (updateData.services) {
+        updateData.services = reconcileServiceTrackingIds(servicesWithTrackingIds(existing.id, existing.services), updateData.services);
+      }
       if (typeof updateData.slug === "string") {
         const slug = normalizeCustomSlug(updateData.slug);
         const slugOwner = await storage.getEstimateBySlug(slug);
@@ -247,6 +257,7 @@ export function registerEstimatesRoutes(app: Express) {
       const estimate = await storage.updateEstimate(Number(routeParam(req, "id")), updateData);
       res.json(estimate);
     } catch (err) {
+      if (err instanceof InvalidServiceTrackingIdError) return res.status(400).json({ message: err.message });
       sendError(res, err, "Failed to update estimate");
     }
   });

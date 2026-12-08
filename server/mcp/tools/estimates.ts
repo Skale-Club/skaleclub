@@ -6,6 +6,7 @@ import type { createAuditLog } from "../../lib/mcp-storage.js";
 import { estimateComparisonSchema, estimateReferenceSchema, estimateServiceItemSchema } from "#shared/schema.js";
 import type { EstimateServiceItem } from "#shared/schema.js";
 import { translateServicesToPt } from "../../lib/estimate-translator.js";
+import { createServiceTrackingIds, reconcileServiceTrackingIds, servicesWithTrackingIds } from "../../estimateAnalytics/identity.js";
 
 type AuditFn = typeof createAuditLog;
 
@@ -113,8 +114,9 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
     { search: z.string().optional(), limit: z.number().int().min(1).max(100).optional() },
     async ({ search, limit = 50 }) => {
       const results = await storage.listEstimates(limit, 0, search);
+      const data = results.data.map((estimate) => ({ ...estimate, services: servicesWithTrackingIds(estimate.id, estimate.services) }));
       await audit({ tokenId, tokenPrefix, toolName: "estimates_list", action: "read", result: "success", ipAddress: ip });
-      return { content: [{ type: "text" as const, text: JSON.stringify(results, null, 2) }] };
+      return { content: [{ type: "text" as const, text: JSON.stringify({ ...results, data }, null, 2) }] };
     }
   );
 
@@ -134,7 +136,9 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Estimate not found" }) }] };
       }
       await audit({ tokenId, tokenPrefix, toolName: "estimates_get", targetType: "estimate", targetId: String(estimate.id), action: "read", result: "success", ipAddress: ip });
-      return { content: [{ type: "text" as const, text: JSON.stringify(estimate, null, 2) }] };
+      return { content: [{ type: "text" as const, text: JSON.stringify({ ...estimate,
+        services: servicesWithTrackingIds(estimate.id, estimate.services),
+      }, null, 2) }] };
     }
   );
 
@@ -203,6 +207,7 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         fields.slug = normalized;
       }
       try {
+        if (fields.services) fields.services = reconcileServiceTrackingIds(servicesWithTrackingIds(id, existing.services), fields.services);
         const updated = await storage.updateEstimate(id, fields);
         await audit({ tokenId, tokenPrefix, toolName: "estimates_update", targetType: "estimate", targetId: String(id), action: "update", result: "success", ipAddress: ip });
         return { content: [{ type: "text" as const, text: JSON.stringify(updated, null, 2) }] };
@@ -232,9 +237,10 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Estimate not found" }) }] };
       }
       try {
-        const current = existing.services ?? [];
+        const current = servicesWithTrackingIds(id, existing.services);
         const insertAt = typeof atIndex === "number" ? Math.max(0, Math.min(atIndex, current.length)) : current.length;
-        const newServices = reorderArr([...current.slice(0, insertAt), service, ...current.slice(insertAt)]);
+        const [newService] = createServiceTrackingIds([service]);
+        const newServices = reorderArr([...current.slice(0, insertAt), newService, ...current.slice(insertAt)]);
         const updated = await storage.updateEstimate(id, { services: newServices });
         await audit({ tokenId, tokenPrefix, toolName: "estimates_add_service", targetType: "estimate", targetId: String(id), action: "create", result: "success", ipAddress: ip });
         return { content: [{ type: "text" as const, text: JSON.stringify({ ok: true, insertedAt: insertAt, totalServices: newServices.length, estimate: updated }, null, 2) }] };
@@ -263,7 +269,7 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         await audit({ tokenId, tokenPrefix, toolName: "estimates_update_service", action: "update", result: "error", errorMessage: "Not found", ipAddress: ip });
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Estimate not found" }) }] };
       }
-      const current = existing.services ?? [];
+      const current = servicesWithTrackingIds(id, existing.services);
       if (index >= current.length) {
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: `Index ${index} out of range (${current.length} services)` }) }] };
       }
@@ -305,7 +311,7 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         await audit({ tokenId, tokenPrefix, toolName: "estimates_remove_service", action: "delete", result: "error", errorMessage: "Not found", ipAddress: ip });
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Estimate not found" }) }] };
       }
-      const current = existing.services ?? [];
+      const current = servicesWithTrackingIds(id, existing.services);
       if (index >= current.length) {
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: `Index ${index} out of range (${current.length} services)` }) }] };
       }
@@ -337,7 +343,7 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         await audit({ tokenId, tokenPrefix, toolName: "estimates_reorder_service", action: "update", result: "error", errorMessage: "Not found", ipAddress: ip });
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Estimate not found" }) }] };
       }
-      const current = existing.services ?? [];
+      const current = servicesWithTrackingIds(id, existing.services);
       if (fromIndex >= current.length || toIndex >= current.length) {
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: `Index out of range (${current.length} services)` }) }] };
       }
@@ -374,7 +380,7 @@ export function registerEstimateTools(server: McpServer, audit: AuditFn, tokenId
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: "Estimate not found" }) }] };
       }
       try {
-        const result = await translateServicesToPt(existing.services ?? [], indexes);
+        const result = await translateServicesToPt(servicesWithTrackingIds(id, existing.services), indexes);
         if (result.translatedCount === 0) {
           await audit({ tokenId, tokenPrefix, toolName: "estimates_translate_to_pt", targetType: "estimate", targetId: String(id), action: "update", result: "success", ipAddress: ip });
           return { content: [{ type: "text" as const, text: JSON.stringify({ ok: true, translatedCount: 0, skippedCount: result.skippedCount, message: "All requested services already have PT fields populated." }) }] };

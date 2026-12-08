@@ -51,7 +51,7 @@ export function createEstimatesHarness() {
     (req as unknown as { session: object }).session = req.get("x-test-admin") === "1" ? { userId: "test-admin" } : {};
     next();
   });
-  registerEstimatesRoutes(app);
+  registerEstimatesRoutes(app, undefined, async () => ({}));
   app.get("/api/admin/session", (req, res) => req.get("x-test-admin") === "1"
     ? res.json({ isAdmin: true, email: "admin@example.test", firstName: "Test", lastName: "Admin" })
     : res.status(401).json({ message: "Authentication required" }));

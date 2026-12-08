@@ -32,6 +32,7 @@ import { registerAttributionRoutes } from "./routes/attribution.js";
 import { registerMarketingRoutes } from "./routes/marketing.js";
 import { registerIntegrationRoutes } from "./routes/integrations.js";
 import { registerEstimatesRoutes } from "./routes/estimates.js";
+import { registerEstimateAnalyticsRoutes } from "./routes/estimateAnalytics.js";
 import { registerDeckRoutes } from "./routes/decks.js";
 import { registerContractRoutes } from "./routes/contracts.js";
 import { registerPresentationsRoutes } from "./routes/presentations.js";
@@ -144,6 +145,7 @@ export async function registerRoutes(
   registerNotificationRoutes(app);
   registerContactRoutes(app);
   registerEstimatesRoutes(app);
+  registerEstimateAnalyticsRoutes(app);
   registerDeckRoutes(app);
   registerContractRoutes(app);
   registerSkaleHubRoutes(app);
