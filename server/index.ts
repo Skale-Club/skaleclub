@@ -9,6 +9,7 @@ import { serveStatic } from "./static.js";
 import { startCron } from "./cron.js";
 import { pool } from "./db.js";
 import { scheduleBootstrapTasks } from "./lib/bootstrapTasks.js";
+import { localDevStackEnabled } from "./lib/localDevDatabase.js";
 
 (async () => {
   const { app, httpServer } = await createApp();
@@ -30,7 +31,9 @@ import { scheduleBootstrapTasks } from "./lib/bootstrapTasks.js";
   const port = parseInt(process.env.PORT || "1000", 10);
   // Development binds loopback only (the dev server talks to the real DB and
   // must not be reachable from the LAN); the container needs 0.0.0.0.
-  const host = process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1";
+  // DEV_HOST opens it up only on the local database, which holds fictional data.
+  const devHost = localDevStackEnabled() ? process.env.DEV_HOST : undefined;
+  const host = process.env.NODE_ENV === "production" ? "0.0.0.0" : devHost || "127.0.0.1";
   httpServer.listen(
     {
       port,

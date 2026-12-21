@@ -50,6 +50,7 @@ shared/schema.ts         # Drizzle tables + Zod schemas
 - `npm run start` runs the production server from `dist/`.
 - `npm run check` runs TypeScript type checking.
 - `npm run db:push` applies schema changes to PostgreSQL via Drizzle Kit.
+- `npm run dev:db-setup` builds the local development database on the home lab (fictional data, one-click admin sign-in). Develop there, not on the production database: `docs/runbooks/local-dev-database.md`.
 
 ## Coding Style & Naming Conventions
 - Indentation: 2 spaces; keep existing formatting conventions.

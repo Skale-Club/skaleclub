@@ -7,6 +7,7 @@ import { googleAuthConfig, verifyGoogleIdentity } from "./googleIdentity.js";
 import { bindGoogleIdentities, IdentityLinkedElsewhereError, userIdForGoogleIdentity, type IdentityBinding } from "./googleIdentityStore.js";
 import { resolveAccount } from "./accountResolution.js";
 import { isSameAuthOrigin } from "./sameOrigin.js";
+import { localDevStackEnabled } from "../lib/localDevDatabase.js";
 
 function newSession(req: Request) {
   return new Promise<void>((resolve, reject) => req.session.regenerate((error) => (error ? reject(error) : resolve())));
@@ -32,7 +33,7 @@ export function registerGoogleLoginRoutes(app: Express) {
     res.set("Cache-Control", "no-store");
     try {
       const config = googleAuthConfig();
-      if (!config.enabled) return res.json({ enabled: false });
+      if (!config.enabled) return res.json(localDevStackEnabled() ? { enabled: false, devLogin: true } : { enabled: false });
       res.json({
         enabled: true,
         projectId: config.projectId,

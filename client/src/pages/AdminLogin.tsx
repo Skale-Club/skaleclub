@@ -124,6 +124,12 @@ export default function AdminLogin() {
     return result;
   };
 
+  // Local development database only; the route does not exist elsewhere.
+  const handleDevLogin = async () => {
+    await fetch('/api/auth/dev-login', { method: 'POST', credentials: 'include' });
+    await checkSession();
+  };
+
   const handleGoogleLogin = async () => {
     if (!config?.enabled) return;
     setError('');
@@ -159,6 +165,15 @@ export default function AdminLogin() {
           <div className="flex justify-center py-8" data-testid="signin-loading">
             <Loader2 className="h-6 w-6 animate-spin text-fog-400" />
           </div>
+        ) : !config.enabled && config.devLogin ? (
+          <Button
+            type="button"
+            onClick={handleDevLogin}
+            className={`${AUTH_SECONDARY_BUTTON} !border-white/30 hover:!border-white/50`}
+            data-testid="button-login-dev"
+          >
+            Enter as the development admin
+          </Button>
         ) : !config.enabled ? (
           <div
             role="alert"

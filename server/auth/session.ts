@@ -6,6 +6,7 @@ import { users } from "#shared/schema.js";
 import { eq } from "drizzle-orm";
 import { registerGoogleLoginRoutes } from "./googleLogin.js";
 import { registerAccountLinkRoutes } from "./accountLinks.js";
+import { registerDevLoginRoute } from "./devLogin.js";
 
 /**
  * Express session + sign-in routes. Authentication is Google Identity Platform
@@ -41,6 +42,7 @@ export async function setupAuth(app: Express) {
 
   registerGoogleLoginRoutes(app);
   registerAccountLinkRoutes(app);
+  registerDevLoginRoute(app);
 
   // Retired with Supabase Auth. Existing Express sessions stay valid (same
   // `sessions` table), so the switch logs nobody out.

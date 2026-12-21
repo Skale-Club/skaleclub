@@ -12,7 +12,8 @@ export interface GoogleLoginConfig {
   googleClientId: string;
 }
 
-export type AuthConfig = { enabled: false } | ({ enabled: true } & GoogleLoginConfig);
+/** `devLogin` is set only by a development server on the local database. */
+export type AuthConfig = { enabled: false; devLogin?: boolean } | ({ enabled: true } & GoogleLoginConfig);
 
 let auth: Auth | undefined;
 let initializing: Promise<Auth> | undefined;

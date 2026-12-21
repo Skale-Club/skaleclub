@@ -19,6 +19,7 @@
     "gen:service-images": "tsx scripts/generate-service-images.ts",
     "secrets:scan": "tsx scripts/run-gitleaks.ts",
     "db:migrate": "node scripts/apply-migrations.mjs",
+    "dev:db-setup": "cross-env NODE_ENV=development tsx scripts/dev-db/setup.ts",
     "test": "cross-env DATABASE_URL=postgresql://test:test@127.0.0.1:1/test POSTGRES_URL=postgresql://test:test@127.0.0.1:1/test tsx --test \"server/**/*.test.ts\" \"shared/**/*.test.ts\"",
     "test:pg": "cross-env WHITEBOARDS_PG_TEST=1 tsx --test \"server/**/*.pg.test.ts\"",
     "test:e2e": "vite build && npm run test:e2e:run",
