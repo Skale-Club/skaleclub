@@ -55,3 +55,12 @@ of the retired multi-tenant model (default added by `20261221170000_tenant_id_de
 - Google and phone sign-in are off; use the development admin.
 - Product and service pictures added by the production bootstrap tasks are not there
   (`ENABLE_BOOTSTRAP_TASKS=true` runs those tasks, but the ones that upload images fail).
+
+## Tests on the home lab
+
+The container has 4 GB, and `npm test` starts one process per core, which can run out of
+memory: a whole test file then fails with no failing test. Limit it there:
+
+```
+DATABASE_URL=postgresql://t:t@127.0.0.1:1/t npx tsx --test --test-concurrency=3 "server/**/*.test.ts" "shared/**/*.test.ts"
+```
