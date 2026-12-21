@@ -91,6 +91,17 @@ async function main() {
   if (fresh) seed("seed-tech-content.ts", "--apply");
   seed("seed.ts");
   const empty = async (table: string) => (await pool.query(`SELECT NOT EXISTS (SELECT 1 FROM ${table}) AS empty`)).rows[0].empty;
+  if (await empty("pages")) {
+    // Forms first: the keychain landing page needs its order form.
+    for (const file of [
+      "seed-nfc-order-form.ts", "seed-nfc-order-page.ts", "seed-nfc-order-translations.ts",
+      "seed-nfc-plaque-order-form.ts", "seed-nfc-plaque-order-translations.ts",
+      "seed-products-landing.ts", "seed-websites-landing.ts",
+      "seed-barbershop-landing.ts", "seed-barbershop-translations.ts",
+      "seed-nfc-keychains-landing.ts", "seed-nfc-keychains-translations.ts",
+      "seed-skale-hub-group-landing.ts",
+    ]) seed(file, "--apply");
+  }
   if (await empty("blog_posts")) seed("seed-example-blog-posts.ts");
   if (await empty("estimates")) seed("seed-random-estimates.ts");
   if (await empty("presentations")) seed("seed-random-presentations.ts");
