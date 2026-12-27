@@ -4,7 +4,7 @@ import { bootstrapTasksEnabled } from "./runtimeFlags.js";
 import { bootstrapTasks } from "#shared/schema.js";
 import { ensureWhiteboardsTable } from "./whiteboardsTable.js";
 import { ensureDeckTables } from "../decks/table.js";
-import { applyContentFixes, assignServiceCategories, ensure3dPrintingService, refreshProductCatalogArtwork, refreshServiceImages, syncProductArtwork, type TaskResult } from "./contentFixes.js";
+import { applyContentFixes, applyGameLinksLayout, assignServiceCategories, ensure3dPrintingService, refreshProductCatalogArtwork, refreshServiceImages, syncProductArtwork, type TaskResult } from "./contentFixes.js";
 
 /**
  * Maintenance that used to be "run this script against production" now runs
@@ -38,6 +38,7 @@ const TASKS: Task[] = [
   // Same idempotent DDL, re-run once for the version column (the task above is done in prod).
   { name: "whiteboards-version-2026-10", description: "Whiteboards version column, for detecting saves from another tab", run: ensureWhiteboardsTable },
   { name: "slide-decks-tables-2026-12", description: "deck_documents and deck_revisions tables for the shared slide system (additive)", run: ensureDeckTables },
+  { name: "links-page-games-2026-12", description: "Links page: SimulaGol in its brand colors, Brasil Showdown as an ordinary link below the strategy call", run: applyGameLinksLayout },
 ];
 
 let tableReady: Promise<void> | null = null;

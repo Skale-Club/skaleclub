@@ -8,7 +8,7 @@ import {
   // commerce
   ShoppingCart, ShoppingBag, Store, Tag, Gift, CreditCard, Wallet, DollarSign, Percent, Package, Truck, Receipt, BadgePercent, Ticket,
   // media
-  Video, Camera, Image, Film, Mic, Headphones, Play, Newspaper, BookOpen, Radio, Tv, Clapperboard,
+  Video, Camera, Image, Film, Mic, Headphones, Play, Newspaper, BookOpen, Radio, Tv, Clapperboard, Gamepad2,
   // business
   Briefcase, Building, Building2, Handshake, TrendingUp, BarChart3, PieChart, Target, Rocket, Award, Trophy, Star, Heart, ThumbsUp, Lightbulb, Zap, Shield, ShieldCheck, FileText, Download, Megaphone, Sparkles, Laptop, Smartphone, Code,
   // travel
@@ -34,7 +34,7 @@ export const LINK_ICONS: Record<string, SiteIcon> = {
   Instagram, Facebook, Youtube, Linkedin, Twitter, Github, Twitch, Send, Rss, Share2, Hash, AtSign, Music, Podcast,
   Phone, PhoneCall, Mail, MessageCircle, MessageSquare, MapPin, Map, Navigation, Globe, Link, ExternalLink, Calendar, CalendarCheck, Clock, User, Users, Contact, QrCode,
   ShoppingCart, ShoppingBag, Store, Tag, Gift, CreditCard, Wallet, DollarSign, Percent, Package, Truck, Receipt, BadgePercent, Ticket,
-  Video, Camera, Image, Film, Mic, Headphones, Play, Newspaper, BookOpen, Radio, Tv, Clapperboard,
+  Video, Camera, Image, Film, Mic, Headphones, Play, Newspaper, BookOpen, Radio, Tv, Clapperboard, Gamepad2,
   Briefcase, Building, Building2, Handshake, TrendingUp, BarChart3, PieChart, Target, Rocket, Award, Trophy, Star, Heart, ThumbsUp, Lightbulb, Zap, Shield, ShieldCheck, FileText, Download, Megaphone, Sparkles, Laptop, Smartphone, Code,
   Plane, Hotel, Bed, Luggage, Compass, Palmtree, Umbrella, Ship, Bus, Train, Tent, Mountain,
   Utensils, UtensilsCrossed, Coffee, Pizza, Beer, Wine, IceCream, Cake, Cookie, Soup, Sandwich, Croissant,

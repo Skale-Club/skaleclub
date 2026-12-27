@@ -565,3 +565,33 @@ export async function assignServiceCategories(): Promise<TaskResult> {
   }
   return { done: true, notes };
 }
+
+// ─── Links page: SimulaGol leads, Brasil Showdown is an ordinary link ──────
+
+const SIMULAGOL_COLORS = { background: "#053976", text: "#ffffff", accent: "#f5c400" };
+
+const linkHost = (url: string) => url.match(/^https?:\/\/(?:www\.)?([^/?#]+)/i)?.[1]?.toLowerCase();
+
+export function arrangeGameLinks(config: LinksPageConfig): LinksPageConfig {
+  const sorted = [...config.links].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const showdown = sorted.find((l) => linkHost(l.url) === "brasilshowdown.com");
+  const links = sorted
+    .filter((l) => l !== showdown)
+    .map((l) => (linkHost(l.url) === "simulagol.com" ? { ...l, colors: SIMULAGOL_COLORS } : l));
+  if (showdown) {
+    const { colors: _colors, ...rest } = showdown;
+    const plain = { ...rest, featured: false, iconBare: false, iconType: "lucide" as const, iconValue: "Gamepad2" };
+    const callIndex = links.findIndex((l) => l.url === "/contact");
+    links.splice(callIndex >= 0 ? callIndex + 1 : links.length, 0, plain);
+  }
+  return { ...config, links: links.map((l, i) => ({ ...l, order: i })) };
+}
+
+export async function applyGameLinksLayout(): Promise<TaskResult> {
+  const { storage } = await import("../storage.js");
+  const { linksPageConfig } = await storage.getCompanySettings();
+  if (!linksPageConfig?.links?.length) return { done: false, notes: ["No links on the links page yet."] };
+  const next = arrangeGameLinks(linksPageConfig);
+  await storage.updateCompanySettings({ linksPageConfig: next });
+  return { done: true, notes: [`Links page order: ${next.links.map((l) => l.title).join(", ")}`] };
+}
